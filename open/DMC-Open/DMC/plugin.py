@@ -1412,8 +1412,6 @@ class DMCSettingsScreen(Screen):
                 "menu": self.close,
                 "up": self._up,
                 "down": self._down,
-                "upRepeated": self._up,
-                "downRepeated": self._down,
             },
             -1,
         )
