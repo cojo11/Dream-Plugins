@@ -1412,6 +1412,8 @@ class DMCSettingsScreen(Screen):
                 "menu": self.close,
                 "up": self._up,
                 "down": self._down,
+                "upRepeated": self._up,
+                "downRepeated": self._down,
             },
             -1,
         )
@@ -1723,9 +1725,9 @@ class DMCTextInfoScreen(Screen):
                 "ok": self.close,
                 "cancel": self.close,
                 "blue": self.close,
-                "red": lambda: self._set_tab("about"),
-                "green": lambda: self._set_tab("help"),
-                "yellow": lambda: self._set_tab("changelog"),
+                "red": self._tab_about,
+                "green": self._tab_help,
+                "yellow": self._tab_changelog,
                 "up": self["body"].pageUp,
                 "down": self["body"].pageDown,
                 "left": self["body"].pageUp,
@@ -1735,7 +1737,19 @@ class DMCTextInfoScreen(Screen):
             },
             -1,
         )
-        self.onLayoutFinish.append(lambda: self._set_tab(self._tab))
+        self.onLayoutFinish.append(self._on_ready)
+
+    def _on_ready(self):
+        self._set_tab(self._tab)
+
+    def _tab_about(self):
+        self._set_tab("about")
+
+    def _tab_help(self):
+        self._set_tab("help")
+
+    def _tab_changelog(self):
+        self._set_tab("changelog")
 
     def _set_tab(self, tab):
         self._tab = tab
