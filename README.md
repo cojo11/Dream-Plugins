@@ -1,4 +1,4 @@
-# DMC – DreamMultiMediaCenter v2.8 (DreamOS OE 2.5 & OE 2.6)
+﻿# DMC – DreamMultiMediaCenter v2.9 (DreamOS OE 2.5 & OE 2.6)
 ### Beschreibung & Bedienungsanleitung „für Dummies“
 
 ---

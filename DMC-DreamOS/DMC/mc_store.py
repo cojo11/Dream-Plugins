@@ -31,7 +31,7 @@ LEGACY_FLASH_CACHE_DIRS = (
     "/data/lineamediacenter",
     "/etc/enigma2/lineamediacenter",
 )
-DMC_VERSION = "2.8"
+DMC_VERSION = "2.9"
 DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
 _LOCK = threading.Lock()
 
