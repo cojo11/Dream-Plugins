@@ -1,4 +1,4 @@
-# DMC – DreamMultiMediaCenter (DreamOS OE 2.5 & OE 2.6)
+# DMC – DreamMultiMediaCenter v2.7 (DreamOS OE 2.5 & OE 2.6)
 ### Beschreibung & Bedienungsanleitung „für Dummies“
 
 ---
@@ -60,7 +60,7 @@ Mit **Pfeil Rechts (`>`)** oder **OK** gehst du in die Mitte, mit **OK** startes
 - **Hoch / Runter:** Navigieren  |  **CH+ / CH− (Bouquet):** Seitenweise blättern
 - **Links / Rechts (`<` / `>`):** Zwischen Kategorien (links) und Inhalt (Mitte) wechseln
 - **OK:** Bereich / Ordner öffnen oder Sendung / Live-TV / Radio / Podcast starten
-- **MENÜ:** **DMC-Einstellungen** öffnen *(Autostart beim Enigma2-Start, Start-Kategorie, BLAU-Erweiterungsmenü, Kategorien-Filter, Aufnahmepfad, IPTV-Server, RAM-Puffer, Timer-Manager, Cache leeren u. v. m.)*
+- **MENÜ:** **DMC-Einstellungen** öffnen *(1-Klick Online-Update / Autoupdate: Ja, Nein oder Manuell, Autostart beim Enigma2-Start, Start-Kategorie, BLAU-Erweiterungsmenü, Kategorien-Filter, Aufnahmepfad, IPTV-Server, RAM-Puffer, Timer-Manager, Cache leeren u. v. m.)*
 - **INFO (links auf Kategorien):** **Hauptkategorien & einzelne Unterbereiche ein-/ausblenden** (`OK` = an/aus, `BLAU` = alle an, `GRÜN`/`EXIT` = speichern)
 - **INFO (Mitte auf Sendung):** Großes Detail- & Live-EPG-Fenster öffnen
 - **GELB:** Globale Suche über alle Mediatheken & Netzkino
@@ -104,6 +104,7 @@ Mit **Pfeil Rechts (`>`)** oder **OK** gehst du in die Mitte, mit **OK** startes
 ---
 
 ## 5. Gut zu wissen
+- **Online-Update direkt am TV (GitHub):** Über **MENÜ → Autoupdate** kannst du wählen zwischen **Ja** *(automatisch prüfen & installieren)*, **Nein** *(aus)* und **Manuell** *(nur auf Rückfrage / per Knopfdruck prüfen)*.
 - **Direkt beim Box-Start öffnen:** Über **MENÜ → DMC direkt beim Enigma2-Start öffnen → Ja** startet DMC auf Wunsch automatisch nach jedem Neustart deiner Dreambox.
 - **DRM-Hinweis:** Einzelne wenige Samsung-TV-Plus-Sender sind Widevine-DRM-verschlüsselt. DMC erkennt sie vorab und zeigt einen Hinweis, statt dass die Box abstürzt.
 - **Updatesicher:** Alle Einstellungen, Favoriten, Server & dein YouTube-Login bleiben bei Updates erhalten.

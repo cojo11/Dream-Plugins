@@ -156,9 +156,9 @@ def build_main_skin():
         w, h,
         w, top_h,
         top_h, w,
-        sx(20), sy(8), sx(420), sy(48), sf(30),
-        sx(460), sy(10), sx(460), sy(44), sf(22),
-        sx(940), sy(10), sx(360), sy(44), sf(20),
+        sx(20), sy(8), sx(535), sy(48), sf(27),
+        sx(565), sy(10), sx(405), sy(44), sf(22),
+        sx(980), sy(10), sx(360), sy(44), sf(20),
         w - sx(560), sy(10), sx(538), sy(44), sf(24),
 
         c1_x, body_y, c1_w, body_h,

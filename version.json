@@ -1,0 +1,5 @@
+{
+  "version": "2.7",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_2.7_all.deb",
+  "changelog": "• Versionsnummer durchgängig im Titel (DMC - DreamMultiMediaCenter v2.7)\n• 1-Klick Online-Updater über GitHub integriert\n• Autoupdate-Auswahl im MENÜ: Ja / Nein / Manuell"
+}

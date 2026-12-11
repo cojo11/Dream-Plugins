@@ -43,7 +43,7 @@ try:
 except Exception:
     reactor = None
 
-from . import fast_portale, mc_skin, mc_store, portale
+from . import fast_portale, mc_skin, mc_store, portale, updater
 from .iptv import (
     aufnahmen as iptv_aufnahmen,
     i18n as iptv_i18n,
@@ -77,6 +77,136 @@ def run_ui(fn, *args, **kwargs):
 
 def make_timer():
     return eTimer()
+
+
+_UPDATE_CHECKED_SESSION = False
+_UPDATE_BUSY = False
+
+
+def run_online_update_flow(session, silent_if_current=False, auto_install=False):
+    """Prüft im Hintergrund auf ein neues DMC-Release auf GitHub und installiert es je nach Modus."""
+    global _UPDATE_BUSY
+    if _UPDATE_BUSY:
+        if not silent_if_current:
+            session.open(MessageBox, "Update-Prüfung oder Download läuft bereits im Hintergrund …", MessageBox.TYPE_INFO, timeout=3)
+        return
+    _UPDATE_BUSY = True
+
+    def _ask_restart(new_ver_s, was_auto):
+        prefix = (
+            "DMC wurde automatisch auf v%s aktualisiert!" % new_ver_s
+            if was_auto
+            else "DMC v%s wurde erfolgreich installiert!" % new_ver_s
+        )
+        busy_note = ""
+        try:
+            if active_dl_count() > 0 or iptv_aufnahmen.active_count() > 0:
+                busy_note = "\n(Achtung: Es läuft aktuell noch eine Aufnahme / ein Download!)"
+        except Exception:
+            pass
+        msg = "%s%s\n\nEnigma2-Oberfläche jetzt neu starten, um die neue Version zu laden?" % (prefix, busy_note)
+
+        def _on_restart_ans(yes):
+            if yes:
+                try:
+                    from Screens.Standby import TryQuitMainloop
+                    session.open(TryQuitMainloop, 3)
+                except Exception:
+                    pass
+
+        session.openWithCallback(_on_restart_ans, MessageBox, msg, MessageBox.TYPE_YESNO)
+
+    def _start_install(deb_url, new_ver_s, was_auto):
+        global _UPDATE_BUSY
+        _UPDATE_BUSY = True
+        if not was_auto:
+            session.open(
+                MessageBox,
+                "DMC v%s wird heruntergeladen und installiert …\nBitte einen Moment warten." % new_ver_s,
+                MessageBox.TYPE_INFO,
+                timeout=3,
+            )
+
+        def _inst_worker():
+            global _UPDATE_BUSY
+            try:
+                updater.download_and_install_deb(deb_url)
+            except Exception as e:
+                _UPDATE_BUSY = False
+                err_s = mc_store.u8(str(e))
+                run_ui(
+                    lambda: session.open(
+                        MessageBox,
+                        "Update-Installation fehlgeschlagen:\n%s" % err_s,
+                        MessageBox.TYPE_ERROR,
+                        timeout=8,
+                    )
+                )
+                return
+            _UPDATE_BUSY = False
+            run_ui(lambda: _ask_restart(new_ver_s, was_auto))
+
+        t2 = threading.Thread(target=_inst_worker)
+        t2.daemon = True
+        t2.start()
+
+    def _check_worker():
+        global _UPDATE_BUSY
+        try:
+            info = updater.check_github_update()
+        except Exception as e:
+            _UPDATE_BUSY = False
+            if not silent_if_current:
+                err_s = mc_store.u8(str(e))
+                run_ui(
+                    lambda: session.open(
+                        MessageBox,
+                        "Online-Update-Prüfung fehlgeschlagen:\n%s" % err_s,
+                        MessageBox.TYPE_ERROR,
+                        timeout=6,
+                    )
+                )
+            return
+
+        _UPDATE_BUSY = False
+        loc_v = mc_store.u8(info.get("local_ver") or mc_store.DMC_VERSION)
+        rem_v = mc_store.u8(info.get("remote_ver") or loc_v)
+        deb_u = mc_store.u8(info.get("deb_url") or "")
+        chg = mc_store.u8(info.get("changelog") or "").strip()
+
+        if not info.get("has_update"):
+            if not silent_if_current:
+                run_ui(
+                    lambda: session.open(
+                        MessageBox,
+                        "DMC ist auf dem neuesten Stand!\n\nInstalliert: v%s   ·   Auf GitHub: v%s" % (loc_v, rem_v),
+                        MessageBox.TYPE_INFO,
+                        timeout=5,
+                    )
+                )
+            return
+
+        if auto_install:
+            run_ui(lambda: _start_install(deb_u, rem_v, True))
+            return
+
+        chg_block = ("\n\nNeu in v%s:\n%s" % (rem_v, chg[:380])) if chg else ""
+        q_msg = (
+            "Neues DMC-Update auf GitHub verfügbar!\n\n"
+            "Installiert: v%s   ->   Neu: v%s%s\n\n"
+            "Jetzt herunterladen und installieren?"
+            % (loc_v, rem_v, chg_block)
+        )
+
+        def _on_confirm(yes):
+            if yes:
+                _start_install(deb_u, rem_v, False)
+
+        run_ui(lambda: session.openWithCallback(_on_confirm, MessageBox, q_msg, MessageBox.TYPE_YESNO))
+
+    t = threading.Thread(target=_check_worker)
+    t.daemon = True
+    t.start()
 
 
 def connect_timer(timer, fn):
@@ -1043,7 +1173,7 @@ class DMCCatFilterScreen(Screen):
         self._on_save_cb = on_save_cb
         self._dirty = False
 
-        self["title"] = Label("DMC Kategorien ein- / ausblenden")
+        self["title"] = Label("%s · Kategorien" % mc_store.u8(mc_store.DMC_TITLE))
         self["sub"] = Label("OK = Ein-/Ausblenden   ·   BLAU = Alle einblenden   ·   GRÜN / EXIT = Speichern")
         self["hint"] = Label("OK = Umschalten   ·   BLAU = Alle an   ·   GRÜN = Speichern   ·   ROT = Abbruch")
         lw = iptv_ui_skin.desktop_wh()[0] - iptv_ui_skin.sx(228)
@@ -1130,7 +1260,7 @@ class DMCSettingsScreen(Screen):
         self._sel_movie = sel_movie
         self._in_movies = bool(in_movies)
 
-        self["title"] = Label("DMC · Einstellungen")
+        self["title"] = Label("%s · Einstellungen" % mc_store.u8(mc_store.DMC_TITLE))
         self["sub"] = Label("OK = Ändern / Öffnen   ·   EXIT = Zurück")
         self["hint"] = Label("Hoch / Runter = Wählen   ·   OK = Umschalten / Öffnen   ·   EXIT = Schließen")
         lw = iptv_ui_skin.desktop_wh()[0] - iptv_ui_skin.sx(228)
@@ -1188,6 +1318,13 @@ class DMCSettingsScreen(Screen):
         }
         start_lbl = start_names.get(start_cat, "TV")
         yt_h = int(dcfg.get("yt_max_h") or 1080)
+        au_mode = mc_store.u8(dcfg.get("autoupdate_mode") or "manual")
+        au_labels = {
+            "yes": "Ja (automatisch)",
+            "no": "Nein (aus)",
+            "manual": "Manuell (auf Rückfrage)",
+        }
+        au_lbl = au_labels.get(au_mode, "Manuell (auf Rückfrage)")
 
         mb = int(ist.get("buffer_mb", 4))
         buf_lbl = mc_store.u8(iptv_i18n.TU("buf_%d" % mb)) if ("buf_%d" % mb) in iptv_i18n.STRINGS["de"] else ("%d MB" % mb)
@@ -1209,6 +1346,9 @@ class DMCSettingsScreen(Screen):
             rows.append({"label": "▸ Movieplayer: Film löschen / Cover & Beschreibung / Papierkorb …", "act": "movie_tools"})
 
         rows.extend([
+            {"label": "── ONLINE-UPDATE & VERSION ──", "is_header": True},
+            {"label": "Autoupdate   ·   %s" % au_lbl, "act": "autoupdate_mode"},
+            {"label": "▸ Jetzt auf DMC-Update prüfen (installiert: v%s) …" % mc_store.u8(mc_store.DMC_VERSION), "act": "check_update"},
             {"label": "── ALLGEMEIN & STARTVERHALTEN ──", "is_header": True},
             {"label": "DMC direkt beim Enigma2-Start öffnen   ·   %s" % ("Ja" if boot_on else "Nein"), "act": "boot_open"},
             {"label": "Start-Kategorie beim Öffnen   ·   %s" % start_lbl, "act": "start_cat"},
@@ -1245,6 +1385,29 @@ class DMCSettingsScreen(Screen):
         if act == "movie_tools" and self._main_scr is not None:
             self.close()
             self._main_scr.open_movie_tools_menu(self._sel_movie)
+            return
+
+        if act == "autoupdate_mode":
+            opts = [
+                ("Ja  (beim Öffnen automatisch prüfen & installieren)", "yes"),
+                ("Nein  (kein automatisches Update)", "no"),
+                ("Manuell  (nur auf Rückfrage / manuell installieren)", "manual"),
+                ("▸ Jetzt sofort auf Update prüfen …", "__CHECK_NOW__"),
+            ]
+            def _picked_au(sel):
+                if not sel:
+                    return
+                if sel[1] == "__CHECK_NOW__":
+                    run_online_update_flow(self.session, silent_if_current=False, auto_install=False)
+                    return
+                cfg = mc_store.get_dmc_settings()
+                cfg["autoupdate_mode"] = sel[1]
+                mc_store.save_dmc_settings(cfg)
+                self._render(keep=idx)
+            self.session.openWithCallback(_picked_au, ChoiceBox, title="DMC Autoupdate-Einstellung:", list=opts)
+            return
+        elif act == "check_update":
+            run_online_update_flow(self.session, silent_if_current=False, auto_install=False)
             return
 
         if act == "boot_open":
@@ -1407,7 +1570,7 @@ class LineaMCMainScreen(Screen):
         self._load_seq = 0
         self._logo_url = ""
 
-        self["brand"] = Label("DMC · DreamMultiMediaCenter v2.6")
+        self["brand"] = Label(mc_store.u8(mc_store.DMC_TITLE))
         self["portal_badge"] = Label("")
         self["dl_badge"] = Label("")
         self["clock"] = Label("")
@@ -1484,6 +1647,15 @@ class LineaMCMainScreen(Screen):
         if self["portal_list"].instance is not None:
             self["portal_list"].moveToIndex(start_idx)
         self._open_portal_row(start_idx)
+
+        global _UPDATE_CHECKED_SESSION
+        if not _UPDATE_CHECKED_SESSION:
+            _UPDATE_CHECKED_SESSION = True
+            au_m = mc_store.u8(mc_store.get_dmc_settings().get("autoupdate_mode") or "manual")
+            if au_m == "yes":
+                run_online_update_flow(self.session, silent_if_current=True, auto_install=True)
+            elif au_m == "manual":
+                run_online_update_flow(self.session, silent_if_current=True, auto_install=False)
 
     def _on_close(self):
         try:
@@ -2430,7 +2602,7 @@ def Plugins(**kwargs):
             needsRestart=False,
         ),
         PluginDescriptor(
-            name="DMC - DreamMultiMediaCenter",
+            name=mc_store.u8(mc_store.DMC_TITLE),
             description="DreamMultiMediaCenter · TV, Musik, Social Media & Plugins",
             where=where_ui,
             icon="plugin.png",

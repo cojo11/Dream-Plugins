@@ -11,6 +11,8 @@ import time
 DATA_DIR = "/data/dmc"
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
 LOGO_CACHE = os.path.join(DATA_DIR, "thumbs")
+DMC_VERSION = "2.7"
+DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
 _LOCK = threading.Lock()
 
 
@@ -238,6 +240,7 @@ DEFAULT_DMC_SETTINGS = {
     "ext_menu": True,
     "start_cat": "cat:tv",
     "yt_max_h": 1080,
+    "autoupdate_mode": "manual",
 }
 
 
