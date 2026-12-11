@@ -1,0 +1,2653 @@
+# -*- coding: utf-8 -*-
+"""
+LineaMediaCenter – Eigenständiges DreamOS 2.5 / 2.6 Plugin für legale Mediatheken & Free-VOD
+im Shadow-WQHD-Design (ARD, ZDF, 3sat, ARTE, Netzkino, MySpass, KiKA, Phoenix, ORF, SRF, Radio DE).
+"""
+from __future__ import division
+import os
+import threading
+import time
+
+from enigma import (
+    eListboxPythonMultiContent,
+    ePicLoad,
+    eServiceReference,
+    eSize,
+    eTimer,
+    gFont,
+    iPlayableService,
+    iServiceInformation,
+)
+try:
+    from enigma import gPixmapPtr
+except Exception:
+    gPixmapPtr = None
+from Components.ActionMap import ActionMap
+from Components.Label import Label
+from Components.MenuList import MenuList
+from Components.Pixmap import Pixmap
+from Components.ScrollLabel import ScrollLabel
+from Components.ServiceEventTracker import ServiceEventTracker, InfoBarBase
+from Plugins.Plugin import PluginDescriptor
+from Screens.ChoiceBox import ChoiceBox
+from Screens.InfoBarGenerics import (
+    InfoBarAudioSelection,
+    InfoBarNotifications,
+    InfoBarSeek,
+    InfoBarSubtitleSupport,
+)
+from Screens.MessageBox import MessageBox
+from Screens.Screen import Screen
+from Screens.VirtualKeyBoard import VirtualKeyBoard
+from Tools.BoundFunction import boundFunction
+
+try:
+    from twisted.internet import reactor
+except Exception:
+    reactor = None
+
+from . import fast_portale, mc_skin, mc_store, portale, updater
+from .iptv import (
+    aufnahmen as iptv_aufnahmen,
+    i18n as iptv_i18n,
+    iptv_plugin,
+    speicher as iptv_speicher,
+    ui_skin as iptv_ui_skin,
+)
+from .yt import yt_api, yt_plugin
+
+PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def show_radio_mvi():
+    """Zeigt das DMC Radio-Hintergrundbild (radio.mvi) über showiframe an."""
+    mvi = os.path.join(PLUGIN_DIR, "radio.mvi")
+    if not os.path.isfile(mvi):
+        mvi = "/usr/share/enigma2/radio.mvi"
+    if os.path.isfile(mvi) and os.path.exists("/usr/bin/showiframe"):
+        try:
+            os.system("/usr/bin/showiframe '%s' >/dev/null 2>&1" % mvi.replace("'", ""))
+        except Exception:
+            pass
+
+
+def run_ui(fn, *args, **kwargs):
+    if reactor is not None:
+        reactor.callFromThread(fn, *args, **kwargs)
+    else:
+        fn(*args, **kwargs)
+
+
+def make_timer():
+    return eTimer()
+
+
+_UPDATE_CHECKED_SESSION = False
+_UPDATE_BUSY = False
+
+
+def run_online_update_flow(session, silent_if_current=False, auto_install=False):
+    """Prüft im Hintergrund auf ein neues DMC-Release auf GitHub und installiert es je nach Modus."""
+    global _UPDATE_BUSY
+    if _UPDATE_BUSY:
+        if not silent_if_current:
+            session.open(MessageBox, "Update-Prüfung oder Download läuft bereits im Hintergrund …", MessageBox.TYPE_INFO, timeout=3)
+        return
+    _UPDATE_BUSY = True
+
+    def _ask_restart(new_ver_s, was_auto):
+        prefix = (
+            "DMC wurde automatisch auf v%s aktualisiert!" % new_ver_s
+            if was_auto
+            else "DMC v%s wurde erfolgreich installiert!" % new_ver_s
+        )
+        busy_note = ""
+        try:
+            if active_dl_count() > 0 or iptv_aufnahmen.active_count() > 0:
+                busy_note = "\n(Achtung: Es läuft aktuell noch eine Aufnahme / ein Download!)"
+        except Exception:
+            pass
+        msg = "%s%s\n\nEnigma2-Oberfläche jetzt neu starten, um die neue Version zu laden?" % (prefix, busy_note)
+
+        def _on_restart_ans(yes):
+            if yes:
+                try:
+                    from Screens.Standby import TryQuitMainloop
+                    session.open(TryQuitMainloop, 3)
+                except Exception:
+                    pass
+
+        session.openWithCallback(_on_restart_ans, MessageBox, msg, MessageBox.TYPE_YESNO)
+
+    def _start_install(deb_url, new_ver_s, was_auto):
+        global _UPDATE_BUSY
+        _UPDATE_BUSY = True
+        if not was_auto:
+            session.open(
+                MessageBox,
+                "DMC v%s wird heruntergeladen und installiert …\nBitte einen Moment warten." % new_ver_s,
+                MessageBox.TYPE_INFO,
+                timeout=3,
+            )
+
+        def _inst_worker():
+            global _UPDATE_BUSY
+            try:
+                updater.download_and_install_deb(deb_url)
+            except Exception as e:
+                _UPDATE_BUSY = False
+                err_s = mc_store.u8(str(e))
+                run_ui(
+                    lambda: session.open(
+                        MessageBox,
+                        "Update-Installation fehlgeschlagen:\n%s" % err_s,
+                        MessageBox.TYPE_ERROR,
+                        timeout=8,
+                    )
+                )
+                return
+            _UPDATE_BUSY = False
+            run_ui(lambda: _ask_restart(new_ver_s, was_auto))
+
+        t2 = threading.Thread(target=_inst_worker)
+        t2.daemon = True
+        t2.start()
+
+    def _check_worker():
+        global _UPDATE_BUSY
+        try:
+            info = updater.check_github_update()
+        except Exception as e:
+            _UPDATE_BUSY = False
+            if not silent_if_current:
+                err_s = mc_store.u8(str(e))
+                run_ui(
+                    lambda: session.open(
+                        MessageBox,
+                        "Online-Update-Prüfung fehlgeschlagen:\n%s" % err_s,
+                        MessageBox.TYPE_ERROR,
+                        timeout=6,
+                    )
+                )
+            return
+
+        _UPDATE_BUSY = False
+        loc_v = mc_store.u8(info.get("local_ver") or mc_store.DMC_VERSION)
+        rem_v = mc_store.u8(info.get("remote_ver") or loc_v)
+        deb_u = mc_store.u8(info.get("deb_url") or "")
+        chg = mc_store.u8(info.get("changelog") or "").strip()
+
+        if not info.get("has_update"):
+            if not silent_if_current:
+                run_ui(
+                    lambda: session.open(
+                        MessageBox,
+                        "DMC ist auf dem neuesten Stand!\n\nInstalliert: v%s   ·   Auf GitHub: v%s" % (loc_v, rem_v),
+                        MessageBox.TYPE_INFO,
+                        timeout=5,
+                    )
+                )
+            return
+
+        if auto_install:
+            run_ui(lambda: _start_install(deb_u, rem_v, True))
+            return
+
+        chg_block = ("\n\nNeu in v%s:\n%s" % (rem_v, chg[:380])) if chg else ""
+        q_msg = (
+            "Neues DMC-Update auf GitHub verfügbar!\n\n"
+            "Installiert: v%s   ->   Neu: v%s%s\n\n"
+            "Jetzt herunterladen und installieren?"
+            % (loc_v, rem_v, chg_block)
+        )
+
+        def _on_confirm(yes):
+            if yes:
+                _start_install(deb_u, rem_v, False)
+
+        run_ui(lambda: session.openWithCallback(_on_confirm, MessageBox, q_msg, MessageBox.TYPE_YESNO))
+
+    t = threading.Thread(target=_check_worker)
+    t.daemon = True
+    t.start()
+
+
+def connect_timer(timer, fn):
+    try:
+        return timer.timeout.connect(fn)
+    except Exception:
+        timer.callback.append(fn)
+        return None
+
+
+def connect_picload(picload, fn):
+    try:
+        return picload.PictureData.connect(fn)
+    except Exception:
+        picload.PictureData.get().append(fn)
+        return None
+
+
+def _set_widget_pixmap(widget, ptr):
+    if widget is None or widget.instance is None:
+        return
+    if ptr is None:
+        try:
+            widget.instance.setPixmap(None)
+            return
+        except Exception:
+            pass
+        try:
+            if gPixmapPtr is not None:
+                widget.instance.setPixmap(gPixmapPtr())
+                return
+        except Exception:
+            pass
+        try:
+            widget.hide()
+        except Exception:
+            pass
+        return
+    try:
+        widget.show()
+    except Exception:
+        pass
+    try:
+        widget.instance.setPixmap(ptr)
+        return
+    except Exception:
+        pass
+    try:
+        if hasattr(ptr, "__deref__"):
+            widget.instance.setPixmap(ptr.__deref__())
+    except Exception:
+        pass
+
+
+# ================================================================ Hintergrund-Downloads
+_DL_LOCK = threading.Lock()
+_DL_ACTIVE = {}
+
+
+def start_download(item, on_done=None):
+    url = item.get("url") or ""
+    if not url or ".m3u8" in url.lower() or item.get("is_live"):
+        return None, "no_direct"
+    key = mc_store.item_key(item)
+    with _DL_LOCK:
+        if key in _DL_ACTIVE:
+            return _DL_ACTIVE[key], "exists"
+        rec_dir = mc_store.default_rec_dir()
+        base = mc_store.safe_filename(item.get("name") or "Video")
+        out_path = os.path.join(rec_dir, base + ".mp4")
+        i = 2
+        while os.path.exists(out_path):
+            out_path = os.path.join(rec_dir, "%s (%d).mp4" % (base, i))
+            i += 1
+        job = {"key": key, "name": item.get("name") or base, "path": out_path, "bytes": 0}
+        _DL_ACTIVE[key] = job
+
+    def worker():
+        try:
+            stem = os.path.splitext(out_path)[0]
+            plot = mc_store.u8(item.get("plot") or "").strip()
+            if plot:
+                try:
+                    with open(stem + ".txt", "wb") as tf:
+                        tf.write(mc_store.as_bytes(plot))
+                except Exception:
+                    pass
+            logo = item.get("logo") or ""
+            if logo:
+                try:
+                    req_l = portale.Request(portale.encode_media_url(logo), headers={"User-Agent": portale.UA})
+                    rl = portale._opener().open(req_l, timeout=10)
+                    raw_l = rl.read()
+                    rl.close()
+                    if raw_l and len(raw_l) > 128:
+                        with open(stem + ".jpg", "wb") as lf:
+                            lf.write(raw_l)
+                except Exception:
+                    pass
+            req = portale.Request(mc_store.u8(url), headers={"User-Agent": portale.UA})
+            resp = portale._opener().open(req, timeout=20)
+            with open(out_path, "wb") as f:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    job["bytes"] += len(chunk)
+            resp.close()
+        except Exception:
+            pass
+        finally:
+            with _DL_LOCK:
+                _DL_ACTIVE.pop(key, None)
+            if on_done:
+                try:
+                    run_ui(on_done)
+                except Exception:
+                    pass
+
+    t = threading.Thread(target=worker)
+    t.daemon = True
+    t.start()
+    return job, "started"
+
+
+def active_dl_count():
+    with _DL_LOCK:
+        return len(_DL_ACTIVE)
+
+
+# ================================================================ Listen-Widget
+class MCList(MenuList):
+    def __init__(self, width, row_h, font_big=23, font_small=17):
+        MenuList.__init__(self, [], enableWrapAround=False, content=eListboxPythonMultiContent)
+        self._w = int(width)
+        self._row_h = int(row_h)
+        self._raw = []
+        self._focused = False
+        self._active_idx = -1
+        self._last_sel = 0
+        self.l.setFont(0, gFont("Regular", mc_skin.sf(font_big)))
+        self.l.setFont(1, gFont("Regular", mc_skin.sf(font_small)))
+        self.l.setItemHeight(self._row_h)
+        self.onSelectionChanged.append(self._on_sel_change)
+
+    def _build(self, idx, item):
+        is_cur = (idx == self._last_sel)
+        lbl = item.get("label", "") if isinstance(item, dict) else item
+        is_hdr = isinstance(item, dict) and bool(item.get("is_header"))
+        return mc_skin.make_row_entry(
+            item, lbl, self._w, self._row_h,
+            is_header=is_hdr,
+            active=(idx == self._active_idx),
+            focused=(self._focused and is_cur),
+        )
+
+    def set_items(self, raw_items, keep_index=0):
+        self._raw = list(raw_items or [])
+        n = len(self._raw)
+        sel = max(0, min(n - 1, int(keep_index))) if n else 0
+        self._last_sel = sel
+        entries = [self._build(i, it) for i, it in enumerate(self._raw)]
+        self.setList(entries)
+        if self.instance is not None and entries:
+            self.moveToIndex(sel)
+
+    def raw_items(self):
+        return self._raw
+
+    def current_raw(self):
+        idx = self.getSelectedIndex()
+        if 0 <= idx < len(self._raw):
+            return self._raw[idx]
+        return None
+
+    def set_focused(self, val):
+        if self._focused == bool(val):
+            return
+        self._focused = bool(val)
+        idx = self.getSelectedIndex()
+        self._redraw(idx)
+
+    def set_active_index(self, idx):
+        old = self._active_idx
+        self._active_idx = idx
+        self._redraw(old)
+        self._redraw(idx)
+
+    def _redraw(self, idx):
+        if 0 <= idx < len(self._raw) and idx < len(self.list):
+            self.list[idx] = self._build(idx, self._raw[idx])
+            try:
+                self.l.invalidateEntry(idx)
+            except Exception:
+                pass
+
+    def _on_sel_change(self):
+        new = self.getSelectedIndex()
+        old = self._last_sel
+        if new == old:
+            return
+        self._last_sel = new
+        self._redraw(old)
+        self._redraw(new)
+
+
+# ================================================================ Weiterschauen-Dialog
+def ask_resume_and_play(session, item, start_fn):
+    if not item or item.get("is_live") or item.get("is_audio"):
+        start_fn(0)
+        return
+    rsec = mc_store.get_resume(item)
+    if rsec < 15:
+        start_fn(0)
+        return
+    t_fmt = mc_store.u8(mc_store.fmt_sec(rsec))
+    nm = mc_store.u8(item.get("name") or "")
+    opts = [
+        (mc_store.u8("▶ Weiterschauen ab %s" % t_fmt), rsec),
+        (mc_store.u8("⏮ Von vorne beginnen"), 0),
+    ]
+
+    def on_pick(sel):
+        if not sel:
+            return
+        start_fn(int(sel[1] or 0))
+
+    session.openWithCallback(
+        on_pick,
+        ChoiceBox,
+        title=mc_store.u8("„%s“ wurde bei %s gestoppt.\nWo möchtest du weiterschauen?" % (nm, t_fmt)),
+        list=opts,
+    )
+
+
+# ================================================================ Player Screen (Shadow-WQHD Infobar)
+class LineaMCPlayerScreen(
+    Screen,
+    InfoBarBase,
+    InfoBarSeek,
+    InfoBarAudioSelection,
+    InfoBarSubtitleSupport,
+    InfoBarNotifications,
+):
+    _OSD_WIDGETS = (
+        "bar_top_bg", "bar_bg", "bar_line", "picon_bg", "player_logo", "sep1", "sep2", "sep3",
+        "ch_name", "ch_res", "portal_info", "sub_badge", "dl_info",
+        "epg_now_time", "epg_now_title", "epg_now_rem", "prog_bg", "prog_fg", "epg_next_title",
+        "clock", "date_wday", "date_str",
+    )
+
+    def __init__(self, session, item, on_close_cb=None, resume_sec=0):
+        self.skin = mc_skin.build_player_skin()
+        Screen.__init__(self, session)
+        InfoBarBase.__init__(self, steal_current_service=True)
+        InfoBarSeek.__init__(self)
+        InfoBarAudioSelection.__init__(self)
+        InfoBarSubtitleSupport.__init__(self)
+        InfoBarNotifications.__init__(self)
+
+        self.item = item or {}
+        self.on_close_cb = on_close_cb
+        self.prev_service = self.session.nav.getCurrentlyPlayingServiceReference()
+        self.osd_visible = True
+        self.is_paused = False
+        self.subs_on = False
+        self._show_locked = 0
+        self.resume_sec = int(resume_sec or 0)
+        self._pending_resume_sec = 0
+        self._resume_tries = 0
+        self._resume_attempts = 0
+        self._resume_verify_target = 0
+        self._resume_verify_ticks = 0
+        self._ev_info_ready = False
+        self._seek_grace_until = 0.0
+        self._vdec_last_frames = -1
+        self._vdec_last_pts = ""
+        self._vdec_last_pcr = -1
+        self._vdec_stuck_ticks = 0
+        self._vdec_recover_until = 0.0
+        self._vdec_stuck_pos = -999
+        self._vdec_stuck_at = 0.0
+        self._last_pos = 0
+        self._last_len = 0
+        self._pos_tick_cnt = 0
+        self._logo_url = ""
+
+        for wname in self._OSD_WIDGETS:
+            self[wname] = Pixmap() if wname == "player_logo" else Label("")
+
+        self.picload = ePicLoad()
+        self._pic_conn = connect_picload(self.picload, self._on_logo_decoded)
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions"],
+            {
+                "ok": self.toggle_osd,
+                "cancel": self.exit_player,
+                "stop": self.exit_player,
+                "red": self.exit_player,
+                "left": boundFunction(self.seek_rel, -15),
+                "right": boundFunction(self.seek_rel, 30),
+                "seekBack": boundFunction(self.seek_rel, -15),
+                "seekFwd": boundFunction(self.seek_rel, 30),
+                "seekBackManual": boundFunction(self.seek_rel, -60),
+                "seekFwdManual": boundFunction(self.seek_rel, 60),
+                "pause": self.toggle_pause,
+                "play": self.resume_play,
+                "playpauseService": self.toggle_pause,
+                "green": self.toggle_subtitles,
+                "subtitleSelection": self.toggle_subtitles,
+                "audioSelection": self.audioSelection,
+                "info": self.show_detail,
+                "showEventInfo": self.show_detail,
+            },
+            -2,
+        )
+        self["num_actions"] = ActionMap(
+            ["NumberActions"],
+            {
+                "1": boundFunction(self.seek_rel, -15),
+                "3": boundFunction(self.seek_rel, 15),
+                "4": boundFunction(self.seek_rel, -60),
+                "6": boundFunction(self.seek_rel, 60),
+                "7": boundFunction(self.seek_rel, -300),
+                "9": boundFunction(self.seek_rel, 300),
+            },
+            -3,
+        )
+
+        self.__ev_tracker = ServiceEventTracker(
+            screen=self,
+            eventmap={
+                iPlayableService.evStart: self._on_ev_start,
+                iPlayableService.evUpdatedInfo: self._on_ev_updated_info,
+                iPlayableService.evSeekableStatusChanged: self._on_seekable_changed,
+                iPlayableService.evVideoSizeChanged: self._on_video_size,
+                iPlayableService.evSubtitleListChanged: self._apply_subtitles,
+                iPlayableService.evEOF: self._on_eof,
+            },
+        )
+
+        self.hide_timer = make_timer()
+        self._hide_conn = connect_timer(self.hide_timer, self._hide_osd)
+        self.tick_timer = make_timer()
+        self._tick_conn = connect_timer(self.tick_timer, self._tick)
+        self.radio_mvi_timer = make_timer()
+        self._radio_mvi_conn = connect_timer(self.radio_mvi_timer, show_radio_mvi)
+
+        self.onLayoutFinish.append(self._on_ready)
+        self.onClose.append(self._cleanup)
+
+    def _on_ready(self):
+        self.tick_timer.start(1000, False)
+        self._start_playback()
+
+    def _start_playback(self):
+        it = self.item
+        self._pending_resume_sec = int(self.resume_sec or 0)
+        self.resume_sec = 0
+        self._resume_tries = 0
+        self._resume_attempts = 0
+        self._resume_verify_target = 0
+        self._resume_verify_ticks = 0
+        self._ev_info_ready = False
+        self._seek_grace_until = 0.0
+        self._last_pos = 0
+        self._last_len = 0
+
+        self["ch_name"].setText(mc_store.u8(it.get("ch_name") or it.get("name") or "Video"))
+        self["epg_now_title"].setText(mc_store.u8(it.get("epg_now") or it.get("name") or ""))
+        if it.get("epg_next"):
+            if it.get("epg_next_start"):
+                nxt_line = "Danach (%s): %s" % (time.strftime("%H:%M", time.localtime(int(it["epg_next_start"]))), mc_store.u8(it["epg_next"]))
+            else:
+                nxt_line = mc_store.u8(it["epg_next"])
+            self["epg_next_title"].setText(nxt_line)
+        else:
+            self["epg_next_title"].setText(mc_store.u8((it.get("plot") or "").replace("\n", " ")[:95]))
+        self["portal_info"].setText(mc_store.u8(it.get("cat_name") or "MediaCenter"))
+        self["ch_res"].setText("4097 · Stream")
+        self["sub_badge"].setText("UT: Aus")
+        self._update_dl_badge()
+        self._load_logo(it.get("logo") or "")
+        self.show_osd()
+
+        url = mc_store.u8(it.get("url") or "")
+        try:
+            if it.get("is_audio"):
+                try:
+                    self.session.nav.stopService()
+                except Exception:
+                    pass
+                show_radio_mvi()
+            ref = eServiceReference(4097, 0, url)
+            ref.setName(mc_store.u8(it.get("name") or "Video"))
+            self.session.nav.playService(ref)
+            if it.get("is_audio"):
+                self.radio_mvi_timer.start(500, True)
+        except Exception as e:
+            self["epg_now_title"].setText("Fehler: %s" % e)
+        mc_store.remember_recent(it)
+
+    def _load_logo(self, url):
+        if not url or url == self._logo_url:
+            return
+        self._logo_url = url
+        portale.fetch_thumb_async(url, lambda u, path: run_ui(self._show_logo_if_match, u, path))
+
+    def _show_logo_if_match(self, url, path):
+        if url != self._logo_url or not os.path.exists(path) or self.instance is None:
+            return
+        try:
+            sz = self["player_logo"].instance.size()
+            self.picload.setPara((sz.width(), sz.height(), 1, 1, False, 1, "#001C2226"))
+            self.picload.startDecode(mc_store.u8(path))
+        except Exception:
+            pass
+
+    def _on_logo_decoded(self, picInfo=None):
+        try:
+            ptr = self.picload.getData()
+            if ptr is not None:
+                _set_widget_pixmap(self["player_logo"], ptr)
+        except Exception:
+            pass
+
+    def _update_dl_badge(self):
+        cnt = active_dl_count()
+        self["dl_info"].setText(("DL: %d aktiv" % cnt) if cnt > 0 else (mc_store.u8(self.item.get("duration") or "") or "VOD"))
+
+    def _set_progress(self, pct):
+        try:
+            full_w = self["prog_bg"].instance.size().width()
+            cur_h = self["prog_fg"].instance.size().height()
+            w = max(2, int(full_w * max(0, min(100, pct)) / 100))
+            self["prog_fg"].instance.resize(eSize(w, cur_h))
+        except Exception:
+            pass
+
+    def _update_progress(self):
+        if self.item.get("is_live"):
+            it = self.item
+            now_ep = int(time.time())
+            el = it.get("epg_list") or []
+            if el:
+                cur_e, nxt_e = None, None
+                for row in el:
+                    if len(row) >= 3 and row[0] <= now_ep < row[1]:
+                        cur_e = row
+                    elif len(row) >= 3 and row[0] >= now_ep:
+                        if cur_e is not None and nxt_e is None and row[0] >= cur_e[1]:
+                            nxt_e = row
+                if cur_e:
+                    it["epg_start"], it["epg_stop"], it["epg_now"] = cur_e[0], cur_e[1], cur_e[2]
+                if nxt_e:
+                    it["epg_next_start"], it["epg_next_stop"], it["epg_next"] = nxt_e[0], nxt_e[1], nxt_e[2]
+            est = int(it.get("epg_start") or 0)
+            een = int(it.get("epg_stop") or 0)
+            if est > 0 and een > est:
+                self["epg_now_time"].setText(time.strftime("%H:%M", time.localtime(est)))
+                rem_m = max(0, (een - now_ep + 59) // 60)
+                self["epg_now_rem"].setText("+%d min" % rem_m)
+                if it.get("epg_now"):
+                    self["epg_now_title"].setText(mc_store.u8(it["epg_now"]))
+                if it.get("epg_next"):
+                    nst = int(it.get("epg_next_start") or 0)
+                    pref_n = ("Danach %s: " % time.strftime("%H:%M", time.localtime(nst))) if nst > 0 else "Danach: "
+                    self["epg_next_title"].setText(pref_n + mc_store.u8(it["epg_next"]))
+                pct = int(max(0, min(100, (now_ep - est) * 100 / max(1, een - est))))
+                self._set_progress(pct)
+            else:
+                self["epg_now_time"].setText("LIVE")
+                self["epg_now_rem"].setText(mc_store.u8(it.get("duration") or ""))
+                if it.get("epg_now"):
+                    self["epg_now_title"].setText(mc_store.u8(it["epg_now"]))
+                if it.get("epg_next"):
+                    self["epg_next_title"].setText(mc_store.u8(it["epg_next"]))
+                self._set_progress(0)
+            return
+        try:
+            service = self.session.nav.getCurrentService()
+            sk = service and service.seek()
+            pos_s, len_s = 0, 0
+            if sk:
+                rp = sk.getPlayPosition()
+                rl = sk.getLength()
+                if rp and rp[0] == 0:
+                    pos_s = int(rp[1] // 90000)
+                if rl and rl[0] == 0:
+                    len_s = int(rl[1] // 90000)
+            if pos_s > 0:
+                self._last_pos = pos_s
+            if len_s > 0:
+                self._last_len = len_s
+            t_txt = ("❚❚ " if self.is_paused else "") + mc_store.fmt_sec(pos_s)
+            self["epg_now_time"].setText(t_txt)
+            self["epg_now_rem"].setText(mc_store.fmt_sec(len_s) if len_s > 0 else "")
+            pct = int(max(0, min(100, pos_s * 100 / max(1, len_s)))) if len_s > 0 else 0
+            self._set_progress(pct)
+        except Exception:
+            pass
+
+    def _tick(self):
+        lt = time.localtime()
+        _wd = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+        self["clock"].setText(time.strftime("%H:%M", lt))
+        self["date_wday"].setText(_wd[lt.tm_wday])
+        self["date_str"].setText(time.strftime("%d.%m.%Y", lt))
+        self._update_dl_badge()
+        self._on_video_size()
+        if self._pending_resume_sec > 0:
+            self._try_apply_resume()
+        elif self._resume_verify_ticks > 0:
+            self._verify_resume_pos()
+        self._update_progress()
+        self._check_vdec_freeze()
+        self._pos_tick_cnt += 1
+        if self._pos_tick_cnt >= 5:
+            self._pos_tick_cnt = 0
+            self._save_cur_pos(force=False)
+
+    def _read_vdec_sample(self):
+        v_frames, v_pts, pcr_pts = -1, "", -1
+        try:
+            with open("/sys/class/vdec/vdec_status", "r") as f:
+                for ln in f:
+                    if "frame count" in ln:
+                        v_frames = int(ln.split(":", 1)[1].strip())
+                        break
+        except Exception:
+            pass
+        try:
+            with open("/sys/class/tsync/pts_video", "r") as f:
+                v_pts = f.read().strip()
+        except Exception:
+            pass
+        try:
+            with open("/sys/class/tsync/pts_pcrscr", "r") as f:
+                raw = f.read().strip()
+                if raw:
+                    pcr_pts = int(raw, 16)
+        except Exception:
+            pass
+        return v_frames, v_pts, pcr_pts
+
+    def _check_vdec_freeze(self):
+        try:
+            if self.item.get("is_audio") or self.item.get("is_live"):
+                return
+            now = time.time()
+            if (
+                self.is_paused
+                or self._pending_resume_sec > 0
+                or self._resume_verify_ticks > 0
+                or now < self._seek_grace_until
+                or now < self._vdec_recover_until
+                or self._last_pos < 3
+            ):
+                self._vdec_stuck_ticks = 0
+                self._vdec_last_pcr = -1
+                return
+            v_frames, v_pts, pcr_pts = self._read_vdec_sample()
+            if pcr_pts < 0 or (v_frames < 0 and not v_pts):
+                return
+            same_video = ((v_frames >= 0 and v_frames == self._vdec_last_frames) and (not v_pts or v_pts == self._vdec_last_pts))
+            if v_frames < 0 and v_pts:
+                same_video = (v_pts == self._vdec_last_pts)
+            pcr_moving = (self._vdec_last_pcr >= 0 and abs(pcr_pts - self._vdec_last_pcr) >= 22500)
+            self._vdec_last_frames = v_frames
+            self._vdec_last_pts = v_pts
+            self._vdec_last_pcr = pcr_pts
+            if same_video and pcr_moving:
+                self._vdec_stuck_ticks += 1
+                if self._vdec_stuck_ticks >= 3:
+                    self._vdec_stuck_ticks = 0
+                    self._vdec_recover_until = now + 12.0
+                    self._vdec_last_pcr = -1
+                    cur_pos = int(self._last_pos or 0)
+                    if abs(cur_pos - self._vdec_stuck_pos) <= 12 and (now - self._vdec_stuck_at) <= 45.0:
+                        self._vdec_stuck_pos = -999
+                        self.seek_rel(6)
+                    else:
+                        self._vdec_stuck_pos = cur_pos
+                        self._vdec_stuck_at = now
+                        self.seek_rel(-5)
+            else:
+                self._vdec_stuck_ticks = 0
+        except Exception:
+            pass
+
+    def _try_apply_resume(self):
+        if self._pending_resume_sec <= 0:
+            return
+        try:
+            service = self.session.nav.getCurrentService()
+            sk = service and service.seek()
+            if not sk:
+                return
+            self._resume_tries += 1
+            rl = sk.getLength()
+            has_len = bool(rl and rl[0] == 0 and rl[1] > 0)
+            try:
+                can_seek = bool(sk.isCurrentlySeekable())
+            except Exception:
+                can_seek = has_len
+            rp = sk.getPlayPosition()
+            cur_pts = rp[1] if (rp and rp[0] == 0) else 0
+            if not (has_len and (can_seek or self._ev_info_ready) and cur_pts >= 225000):
+                if self._resume_tries >= 20:
+                    self._pending_resume_sec = 0
+                return
+            target_s = int(self._pending_resume_sec)
+            target_pts = target_s * 90000
+            if has_len and target_pts >= rl[1]:
+                self._pending_resume_sec = 0
+                return
+            delta = int(target_pts - cur_pts)
+            ret = sk.seekRelative(1, delta) if delta > 0 else -1
+            if ret != 0:
+                ret = sk.seekTo(target_pts)
+            if ret == 0 or self._resume_tries >= 12:
+                self._pending_resume_sec = 0
+                self._resume_verify_target = target_s
+                self._resume_verify_ticks = 6
+                self._resume_attempts += 1
+                self._seek_grace_until = time.time() + 6.0
+                self._last_pos = target_s
+                self._update_progress()
+                self.show_osd()
+        except Exception:
+            pass
+
+    def _verify_resume_pos(self):
+        try:
+            self._resume_verify_ticks = max(0, self._resume_verify_ticks - 1)
+            target_s = int(self._resume_verify_target or 0)
+            if target_s < 15:
+                self._resume_verify_ticks = 0
+                return
+            service = self.session.nav.getCurrentService()
+            sk = service and service.seek()
+            if not sk:
+                return
+            rp = sk.getPlayPosition()
+            if rp and rp[0] == 0:
+                cur_s = int(rp[1] // 90000)
+                if cur_s >= max(10, target_s - 25):
+                    self._resume_verify_ticks = 0
+                    self._resume_verify_target = 0
+                    return
+                if self._resume_verify_ticks == 0 and self._resume_attempts < 2:
+                    sk.seekTo(target_s * 90000)
+                    self._resume_attempts += 1
+                    self._resume_verify_ticks = 3
+                    self._seek_grace_until = time.time() + 3.0
+        except Exception:
+            pass
+
+    def _save_cur_pos(self, force=False):
+        try:
+            if self._pending_resume_sec > 0 or self._resume_verify_ticks > 0:
+                return
+            if (not force) and time.time() < getattr(self, "_seek_grace_until", 0.0):
+                return
+            pos_s, len_s = self._last_pos, self._last_len
+            service = self.session.nav.getCurrentService()
+            sk = service and service.seek()
+            if sk:
+                rp = sk.getPlayPosition()
+                rl = sk.getLength()
+                if rp and rp[0] == 0:
+                    pos_s = int(rp[1] // 90000)
+                if rl and rl[0] == 0:
+                    len_s = int(rl[1] // 90000)
+            if pos_s > 0:
+                self._last_pos = pos_s
+            if len_s > 0:
+                self._last_len = len_s
+            mc_store.set_resume(self.item, pos_s, len_s, force=force)
+        except Exception:
+            pass
+
+    def _on_ev_start(self):
+        if self.item.get("is_audio"):
+            show_radio_mvi()
+        self._apply_subtitles()
+        self._on_video_size()
+
+    def _on_ev_updated_info(self):
+        self._ev_info_ready = True
+        self._apply_subtitles()
+        self._on_video_size()
+        if self._pending_resume_sec > 0:
+            self._try_apply_resume()
+
+    def _on_seekable_changed(self):
+        self._ev_info_ready = True
+        if self._pending_resume_sec > 0:
+            self._try_apply_resume()
+
+    def _on_video_size(self):
+        if self.item.get("is_audio"):
+            self["ch_res"].setText("Audio / Radio")
+            return
+        try:
+            w, h, fr = 0, 0, 0
+            service = self.session.nav.getCurrentService()
+            info = service and service.info()
+            if info:
+                w = int(info.getInfo(iServiceInformation.sVideoWidth) or 0)
+                h = int(info.getInfo(iServiceInformation.sVideoHeight) or 0)
+                fr = int(info.getInfo(iServiceInformation.sFrameRate) or 0)
+            if w > 0 and h > 0:
+                tag = "4K" if h >= 2000 else ("FHD" if h >= 1000 else ("HD" if h >= 700 else "SD"))
+                fps_txt = ""
+                if fr > 0:
+                    fps_val = int(round(fr / 1000.0)) if fr > 1000 else int(fr)
+                    if 10 <= fps_val <= 120:
+                        fps_txt = "p%d" % fps_val
+                self["ch_res"].setText("%s  %dx%d%s" % (tag, w, h, fps_txt))
+        except Exception:
+            pass
+
+    def _apply_subtitles(self):
+        try:
+            sub = self.getCurrentServiceSubtitle()
+            if not sub:
+                return
+            cnt = sub.getNumberOfSubtitleTracks() or 0
+            if not self.subs_on or cnt <= 0:
+                self.setSubtitlesEnable(False)
+            else:
+                self.selected_subtitle = 0
+                self.setSubtitlesEnable(True)
+        except Exception:
+            pass
+
+    def toggle_subtitles(self):
+        self.subs_on = not self.subs_on
+        self["sub_badge"].setText("UT: Ein" if self.subs_on else "UT: Aus")
+        self._apply_subtitles()
+        self.show_osd()
+
+    def lockShow(self):
+        self._show_locked += 1
+        self.show_osd()
+        try:
+            self.hide_timer.stop()
+        except Exception:
+            pass
+
+    def unlockShow(self):
+        self._show_locked = max(0, self._show_locked - 1)
+        if self._show_locked == 0 and self.osd_visible:
+            self.hide_timer.stop()
+            self.hide_timer.start(5000, True)
+
+    def doShow(self):
+        self.show_osd()
+
+    def doEofInternal(self, playing):
+        self._on_eof()
+
+    def _on_eof(self):
+        if self._last_len > 90 and self._last_pos < self._last_len - 45:
+            self._save_cur_pos(force=True)
+        else:
+            mc_store.clear_resume(self.item)
+        self.show_osd()
+
+    def toggle_pause(self):
+        try:
+            service = self.session.nav.getCurrentService()
+            p = service and service.pause()
+            if p:
+                if self.is_paused:
+                    p.unpause()
+                    self.is_paused = False
+                else:
+                    p.pause()
+                    self.is_paused = True
+        except Exception:
+            pass
+        self._save_cur_pos(force=True)
+        self._update_progress()
+        self.show_osd()
+        if self.is_paused:
+            self.hide_timer.stop()
+
+    def resume_play(self):
+        if self.is_paused:
+            self.toggle_pause()
+
+    def seek_rel(self, sec, *_args):
+        if self.item.get("is_live"):
+            self.show_osd()
+            return
+        try:
+            service = self.session.nav.getCurrentService()
+            sk = service and service.seek()
+            if sk:
+                delta = int(sec) * 90000
+                ret = sk.seekRelative(1 if sec > 0 else -1, abs(delta))
+                if ret != 0:
+                    rp = sk.getPlayPosition()
+                    if rp and rp[0] == 0:
+                        target = max(0, int(rp[1]) + delta)
+                        rl = sk.getLength()
+                        if rl and rl[0] == 0 and rl[1] > 0:
+                            target = min(target, max(0, int(rl[1]) - 90000))
+                        sk.seekTo(target)
+            else:
+                self.doSeekRelative(int(sec) * 90000)
+        except Exception:
+            pass
+        self._seek_grace_until = time.time() + 2.0
+        self._vdec_stuck_ticks = 0
+        self._vdec_last_pcr = -1
+        self._update_progress()
+        self.show_osd()
+
+    def show_detail(self):
+        self.session.open(LineaMCDetailScreen, self.item)
+
+    def show_osd(self):
+        self.osd_visible = True
+        for k in self._OSD_WIDGETS:
+            self[k].show()
+        self.hide_timer.stop()
+        self.hide_timer.start(5000, True)
+
+    def _hide_osd(self):
+        self.osd_visible = False
+        for k in self._OSD_WIDGETS:
+            self[k].hide()
+
+    def toggle_osd(self):
+        if self.osd_visible:
+            self._hide_osd()
+        else:
+            self.show_osd()
+
+    def exit_player(self):
+        self._save_cur_pos(force=True)
+        self.close()
+
+    def _cleanup(self):
+        self._save_cur_pos(force=True)
+        try:
+            self.hide_timer.stop()
+            self.tick_timer.stop()
+            self.radio_mvi_timer.stop()
+        except Exception:
+            pass
+        try:
+            self.session.nav.stopService()
+            yt_api.PROXY.stop_active_streams()
+            if self.prev_service:
+                self.session.nav.playService(self.prev_service)
+        except Exception:
+            pass
+        if self.on_close_cb:
+            try:
+                self.on_close_cb()
+            except Exception:
+                pass
+
+
+# ================================================================ Detail-Dialog (INFO)
+class LineaMCDetailScreen(Screen):
+    def __init__(self, session, item, on_dl_cb=None):
+        self.skin = mc_skin.build_detail_skin()
+        Screen.__init__(self, session)
+        self.item = dict(item or {})
+        self.on_dl_cb = on_dl_cb
+        self._poster_url = ""
+
+        self["title"] = Label(mc_store.u8(self.item.get("name") or "Info"))
+        self["clock"] = Label("")
+        self["info_time"] = Label(mc_store.u8(self.item.get("date") or self.item.get("year") or ""))
+        self["info_dur"] = Label(mc_store.u8(self.item.get("duration") or ""))
+        self["info_chan"] = Label(mc_store.u8(self.item.get("cat_name") or ""))
+        self["body"] = ScrollLabel(mc_store.u8(self.item.get("plot") or self.item.get("cat_name") or ""))
+        self["poster"] = Pixmap()
+        self["rating_bg"] = Label("")
+        self["rating_fg"] = Label("")
+        self["rating_val"] = Label("")
+        can_dl = bool(self.item.get("url") and not (self.item.get("url") or "").startswith("/") and ".m3u8" not in (self.item.get("url") or "").lower() and not self.item.get("is_live"))
+        self["key_green"] = Label("Download auf HDD" if can_dl else "")
+        self["key_blue"] = Label("− Favorit entfernen" if mc_store.is_fav(self.item) else "+ Zu Favoriten")
+        self["hint"] = Label("Hoch / Runter = Scrollen   ·   OK / INFO / EXIT = Schließen")
+
+        self.picload = ePicLoad()
+        self._pic_conn = connect_picload(self.picload, self._on_poster_decoded)
+        self.clock_timer = make_timer()
+        self._clock_conn = connect_timer(self.clock_timer, self._tick_clock)
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "DirectionActions", "ColorActions", "InfobarActions", "InfobarEPGActions"],
+            {
+                "ok": self.close,
+                "cancel": self.close,
+                "info": self.close,
+                "showEventInfo": self.close,
+                "green": self._do_dl,
+                "blue": self._toggle_fav,
+                "up": self["body"].pageUp,
+                "down": self["body"].pageDown,
+                "left": self["body"].pageUp,
+                "right": self["body"].pageDown,
+            },
+            -1,
+        )
+        self.onLayoutFinish.append(self._on_ready)
+        self.onClose.append(self._on_close)
+
+    def _on_ready(self):
+        self._tick_clock()
+        self.clock_timer.start(1000, False)
+        self._set_rating(self.item.get("rating") or 0)
+        lurl = self.item.get("logo") or ""
+        if lurl:
+            self._poster_url = lurl
+            portale.fetch_thumb_async(lurl, lambda u, path: run_ui(self._show_poster, u, path))
+
+    def _on_close(self):
+        try:
+            self.clock_timer.stop()
+        except Exception:
+            pass
+
+    def _tick_clock(self):
+        lt = time.localtime()
+        _wd = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+        self["clock"].setText("%s, %s" % (_wd[lt.tm_wday], time.strftime("%d.%m.%Y  %H:%M:%S", lt)))
+
+    def _show_poster(self, url, path):
+        if url != self._poster_url or not os.path.exists(path) or self.instance is None:
+            return
+        try:
+            sz = self["poster"].instance.size()
+            self.picload.setPara((sz.width(), sz.height(), 1, 1, False, 1, "#0013191C"))
+            self.picload.startDecode(mc_store.u8(path))
+        except Exception:
+            pass
+
+    def _on_poster_decoded(self, picInfo=None):
+        try:
+            ptr = self.picload.getData()
+            if ptr is not None:
+                _set_widget_pixmap(self["poster"], ptr)
+        except Exception:
+            pass
+
+    def _set_rating(self, score):
+        try:
+            val = float(str(score or "0").replace(",", "."))
+        except Exception:
+            val = 0.0
+        if val <= 0.0:
+            self["rating_bg"].hide()
+            self["rating_fg"].hide()
+            self["rating_val"].setText("")
+            return
+        val = min(10.0, val)
+        self["rating_bg"].show()
+        self["rating_fg"].show()
+        try:
+            full_w = self["rating_bg"].instance.size().width()
+            cur_h = self["rating_fg"].instance.size().height()
+            self["rating_fg"].instance.resize(eSize(max(2, int(full_w * (val / 10.0))), cur_h))
+        except Exception:
+            pass
+        self["rating_val"].setText("%.1f / 10" % val)
+
+    def _do_dl(self):
+        if not self.item.get("url") or (self.item.get("url") or "").startswith("/") or ".m3u8" in (self.item.get("url") or "").lower() or self.item.get("is_live"):
+            return
+        job, st = start_download(self.item, on_done=self.on_dl_cb)
+        if st == "started" and job:
+            self.session.open(MessageBox, "Download gestartet:\n%s" % mc_store.u8(job["path"]), MessageBox.TYPE_INFO, timeout=2)
+        elif st == "exists":
+            self.session.open(MessageBox, "Dieser Download läuft bereits.", MessageBox.TYPE_INFO, timeout=2)
+
+    def _toggle_fav(self):
+        on = mc_store.toggle_fav(self.item)
+        self["key_blue"].setText("− Favorit entfernen" if on else "+ Zu Favoriten")
+        self.session.open(MessageBox, "Zu Favoriten hinzugefügt." if on else "Aus Favoriten entfernt.", MessageBox.TYPE_INFO, timeout=2)
+
+
+# ================================================================ Kategorien ein-/ausblenden
+class DMCCatFilterScreen(Screen):
+    def __init__(self, session, all_cats, on_save_cb=None):
+        self.skin = iptv_ui_skin.build_list_skin("DMCCatFilterScreen")
+        Screen.__init__(self, session)
+        self._all_cats = list(all_cats or [])
+        self._hidden = set(mc_store.hidden_cats())
+        self._on_save_cb = on_save_cb
+        self._dirty = False
+
+        self["title"] = Label("%s · Kategorien" % mc_store.u8(mc_store.DMC_TITLE))
+        self["sub"] = Label("OK = Ein-/Ausblenden   ·   BLAU = Alle einblenden   ·   GRÜN / EXIT = Speichern")
+        self["hint"] = Label("OK = Umschalten   ·   BLAU = Alle an   ·   GRÜN = Speichern   ·   ROT = Abbruch")
+        lw = iptv_ui_skin.desktop_wh()[0] - iptv_ui_skin.sx(228)
+        self["list"] = MCList(lw, mc_skin.sy(54), font_big=24, font_small=18)
+        self["list"].set_focused(True)
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "ColorActions", "DirectionActions"],
+            {
+                "ok": self._toggle_row,
+                "green": self._save_close,
+                "cancel": self._back_or_save,
+                "red": self._discard_close,
+                "blue": self._show_all,
+                "yellow": self._show_all,
+                "up": self["list"].up,
+                "down": self["list"].down,
+            },
+            -1,
+        )
+        self.onLayoutFinish.append(self._render)
+
+    def _render(self, keep=0):
+        rows = []
+        for c in self._all_cats:
+            cid = c.get("id") or ""
+            off = cid in self._hidden
+            lbl = "%s  %s" % ("x" if off else "√", mc_store.u8(c.get("name") or cid))
+            rows.append({"label": lbl, "cid": cid})
+        self["list"].set_items(rows, keep_index=keep)
+
+    def _toggle_row(self):
+        cur = self["list"].current_raw()
+        if not cur or not cur.get("cid"):
+            return
+        cid = cur["cid"]
+        idx = self["list"].getSelectedIndex()
+        vis_left = 0
+        for c in self._all_cats:
+            if not c.get("is_sub") and c.get("id") not in self._hidden and c.get("id") != cid:
+                vis_left += 1
+        if cid in self._hidden:
+            self._hidden.remove(cid)
+            self._dirty = True
+        else:
+            is_sub = any(c.get("id") == cid and c.get("is_sub") for c in self._all_cats)
+            if (not is_sub) and vis_left < 1:
+                self.session.open(MessageBox, "Mindestens eine Hauptkategorie muss sichtbar bleiben.", MessageBox.TYPE_INFO, timeout=2)
+                return
+            self._hidden.add(cid)
+            self._dirty = True
+        self._render(keep=idx)
+
+    def _show_all(self):
+        self._hidden.clear()
+        self._dirty = True
+        self._render(keep=self["list"].getSelectedIndex())
+
+    def _back_or_save(self):
+        if self._dirty:
+            self._save_close()
+        else:
+            self.close(False)
+
+    def _save_close(self):
+        mc_store.set_hidden_cats(sorted(self._hidden))
+        if self._on_save_cb:
+            try:
+                self._on_save_cb()
+            except Exception:
+                pass
+        self.close(True)
+
+    def _discard_close(self):
+        self.close(False)
+
+
+# ================================================================ DMC Einstellungen (MENÜ-Taste)
+class DMCSettingsScreen(Screen):
+    def __init__(self, session, main_scr=None, sel_movie=None, in_movies=False):
+        self.skin = iptv_ui_skin.build_list_skin("DMCSettingsScreen")
+        Screen.__init__(self, session)
+        self._main_scr = main_scr
+        self._sel_movie = sel_movie
+        self._in_movies = bool(in_movies)
+
+        self["title"] = Label("%s · Einstellungen" % mc_store.u8(mc_store.DMC_TITLE))
+        self["sub"] = Label("OK = Ändern / Öffnen   ·   EXIT = Zurück")
+        self["hint"] = Label("Hoch / Runter = Wählen   ·   OK = Umschalten / Öffnen   ·   EXIT = Schließen")
+        lw = iptv_ui_skin.desktop_wh()[0] - iptv_ui_skin.sx(228)
+        self["list"] = MCList(lw, mc_skin.sy(52), font_big=23, font_small=18)
+        self["list"].set_focused(True)
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "DirectionActions", "MenuActions"],
+            {
+                "ok": self._activate,
+                "cancel": self.close,
+                "menu": self.close,
+                "up": self._up,
+                "down": self._down,
+            },
+            -1,
+        )
+        self.onLayoutFinish.append(self._render)
+
+    def _up(self):
+        if self["list"].instance is None:
+            return
+        self["list"].up()
+        cur = self["list"].current_raw()
+        if cur and cur.get("is_header"):
+            self["list"].up()
+            cur2 = self["list"].current_raw()
+            if cur2 and cur2.get("is_header"):
+                self["list"].down()
+
+    def _down(self):
+        if self["list"].instance is None:
+            return
+        self["list"].down()
+        cur = self["list"].current_raw()
+        if cur and cur.get("is_header"):
+            self["list"].down()
+
+    def _render(self, keep=None):
+        if keep is None:
+            keep = self["list"].getSelectedIndex() if self["list"].raw_items() else 1
+        dcfg = mc_store.get_dmc_settings()
+        ist = iptv_speicher.get_settings()
+
+        boot_on = bool(dcfg.get("boot_open"))
+        ext_on = bool(dcfg.get("ext_menu", True))
+        start_cat = mc_store.u8(dcfg.get("start_cat") or "cat:tv")
+        start_names = {
+            "cat:tv": "TV",
+            "cat:musik": "Musik",
+            "cat:social": "Social Media",
+            "cat:plugins": "Plugins",
+            "fav": "Favoriten",
+            "recent": "Zuletzt gesehen",
+        }
+        start_lbl = start_names.get(start_cat, "TV")
+        yt_h = int(dcfg.get("yt_max_h") or 1080)
+        au_mode = mc_store.u8(dcfg.get("autoupdate_mode") or "manual")
+        au_labels = {
+            "yes": "Ja (automatisch)",
+            "no": "Nein (aus)",
+            "manual": "Manuell (auf Rückfrage)",
+        }
+        au_lbl = au_labels.get(au_mode, "Manuell (auf Rückfrage)")
+
+        mb = int(ist.get("buffer_mb", 4))
+        buf_lbl = mc_store.u8(iptv_i18n.TU("buf_%d" % mb)) if ("buf_%d" % mb) in iptv_i18n.STRINGS["de"] else ("%d MB" % mb)
+        eng = mc_store.u8(ist.get("engine") or "auto")
+        eng_key = "eng_%s" % eng if ("eng_%s" % eng) in iptv_i18n.STRINGS["de"] else "eng_auto"
+        eng_lbl = mc_store.u8(iptv_i18n.TU(eng_key))
+        rec_dir = mc_store.u8(iptv_aufnahmen.ensure_rec_dir(ist.get("rec_dir")))
+        pre_m = int(ist.get("timer_pre_min", 2))
+        post_m = int(ist.get("timer_post_min", 5))
+        act_c = iptv_aufnahmen.active_count()
+        tm_c = len([t for t in iptv_aufnahmen.list_timers() if t.get("status") in ("pending", "recording")])
+        lang_code = mc_store.u8(ist.get("lang") or "")
+        lang_disp = mc_store.u8(iptv_i18n.TU("lang_auto") % iptv_i18n.EIGENNAMEN.get(iptv_i18n.system_code(), "DE")) if not lang_code else mc_store.u8(iptv_i18n.EIGENNAMEN.get(lang_code, lang_code))
+        c_cnt, c_mb = mc_store.thumbs_cache_info()
+
+        rows = []
+        if self._in_movies:
+            rows.append({"label": "── MOVIEPLAYER ──", "is_header": True})
+            rows.append({"label": "▸ Movieplayer: Film löschen / Cover & Beschreibung / Papierkorb …", "act": "movie_tools"})
+
+        rows.extend([
+            {"label": "── ONLINE-UPDATE & VERSION ──", "is_header": True},
+            {"label": "Autoupdate   ·   %s" % au_lbl, "act": "autoupdate_mode"},
+            {"label": "▸ Jetzt auf DMC-Update prüfen (installiert: v%s) …" % mc_store.u8(mc_store.DMC_VERSION), "act": "check_update"},
+            {"label": "── ALLGEMEIN & STARTVERHALTEN ──", "is_header": True},
+            {"label": "DMC direkt beim Enigma2-Start öffnen   ·   %s" % ("Ja" if boot_on else "Nein"), "act": "boot_open"},
+            {"label": "Start-Kategorie beim Öffnen   ·   %s" % start_lbl, "act": "start_cat"},
+            {"label": "Im Erweiterungsmenü (BLAU-Taste) zeigen   ·   %s" % ("Ja (nach Neustart)" if ext_on else "Nein (nach Neustart)"), "act": "ext_menu"},
+            {"label": "▸ Kategorien & Bereiche ein- / ausblenden …", "act": "cats"},
+            {"label": "YouTube Max. Videoqualität   ·   %s" % ("1080p Full-HD" if yt_h >= 1080 else "720p HD"), "act": "yt_max_h"},
+            {"label": "── AUFNAHMEN, DOWNLOADS & SPEICHER ──", "is_header": True},
+            {"label": "Aufnahme- & Download-Ordner   ·   %s" % rec_dir, "act": "rec_dir"},
+            {"label": "▸ Aufnahme- & Timer-Manager (%d aktiv · %d Timer) …" % (act_c, tm_c), "act": "rec_mgr"},
+            {"label": "Timer Vorlauf / Nachlauf   ·   %d / %d Min." % (pre_m, post_m), "act": "timer_pad"},
+            {"label": "Temporären Cache (/tmp: Bilder & EPG) leeren   ·   %d Dateien (%.1f MB)" % (c_cnt, c_mb), "act": "clear_cache"},
+            {"label": "── PLAYER & IPTV (LINEA) ──", "is_header": True},
+            {"label": "▸ IPTV Server & M3U-Listen verwalten (%d gespeichert) …" % len(iptv_speicher.servers_all()), "act": "servers"},
+            {"label": "Stream RAM-Puffer   ·   %s" % buf_lbl, "act": "buffer"},
+            {"label": "IPTV Wiedergabe-Engine   ·   %s" % eng_lbl, "act": "engine"},
+            {"label": "HLS Audio/Video-Sync via FFmpeg   ·   %s" % ("Ja" if ist.get("hls_ffmpeg", True) else "Nein"), "act": "hls_ffmpeg"},
+            {"label": "Untertitel standardmäßig aktiv   ·   %s" % ("Ja" if ist.get("subtitles") else "Nein"), "act": "subs"},
+            {"label": "Im IPTV letzten Live-Sender sofort starten   ·   %s" % ("Ja" if ist.get("autostart") else "Nein"), "act": "iptv_autostart"},
+            {"label": "Sprache (IPTV-Menüs)   ·   %s" % lang_disp, "act": "lang"},
+        ])
+        if 0 <= keep < len(rows) and rows[keep].get("is_header"):
+            keep = min(len(rows) - 1, keep + 1)
+        self["list"].set_items(rows, keep_index=max(1, keep))
+
+    def _activate(self):
+        cur = self["list"].current_raw()
+        if not cur or cur.get("is_header"):
+            return
+        idx = self["list"].getSelectedIndex()
+        act = cur.get("act")
+        dcfg = mc_store.get_dmc_settings()
+        ist = iptv_speicher.get_settings()
+
+        if act == "movie_tools" and self._main_scr is not None:
+            self.close()
+            self._main_scr.open_movie_tools_menu(self._sel_movie)
+            return
+
+        if act == "autoupdate_mode":
+            opts = [
+                ("Ja  (beim Öffnen automatisch prüfen & installieren)", "yes"),
+                ("Nein  (kein automatisches Update)", "no"),
+                ("Manuell  (nur auf Rückfrage / manuell installieren)", "manual"),
+                ("▸ Jetzt sofort auf Update prüfen …", "__CHECK_NOW__"),
+            ]
+            def _picked_au(sel):
+                if not sel:
+                    return
+                if sel[1] == "__CHECK_NOW__":
+                    run_online_update_flow(self.session, silent_if_current=False, auto_install=False)
+                    return
+                cfg = mc_store.get_dmc_settings()
+                cfg["autoupdate_mode"] = sel[1]
+                mc_store.save_dmc_settings(cfg)
+                self._render(keep=idx)
+            self.session.openWithCallback(_picked_au, ChoiceBox, title="DMC Autoupdate-Einstellung:", list=opts)
+            return
+        elif act == "check_update":
+            run_online_update_flow(self.session, silent_if_current=False, auto_install=False)
+            return
+
+        if act == "boot_open":
+            new_v = not bool(dcfg.get("boot_open"))
+            dcfg["boot_open"] = new_v
+            mc_store.save_dmc_settings(dcfg)
+            self._render(keep=idx)
+        elif act == "ext_menu":
+            dcfg["ext_menu"] = not bool(dcfg.get("ext_menu", True))
+            mc_store.save_dmc_settings(dcfg)
+            self._render(keep=idx)
+        elif act == "start_cat":
+            opts = [
+                ("TV (Mediatheken, Gratis Live-TV, IPTV …)", "cat:tv"),
+                ("Musik (Radio.de, ARD Audiothek, Webradio)", "cat:musik"),
+                ("Social Media (YouTube & Twitch)", "cat:social"),
+                ("Plugins (Movieplayer & E2iPlayer)", "cat:plugins"),
+                ("Favoriten", "fav"),
+                ("Zuletzt gesehen", "recent"),
+            ]
+            def _picked_sc(sel):
+                if sel:
+                    cfg = mc_store.get_dmc_settings()
+                    cfg["start_cat"] = sel[1]
+                    mc_store.save_dmc_settings(cfg)
+                    self._render(keep=idx)
+            self.session.openWithCallback(_picked_sc, ChoiceBox, title="Start-Kategorie beim Öffnen von DMC:", list=opts)
+        elif act == "yt_max_h":
+            cur_h = int(dcfg.get("yt_max_h") or 1080)
+            dcfg["yt_max_h"] = 720 if cur_h >= 1080 else 1080
+            mc_store.save_dmc_settings(dcfg)
+            self._render(keep=idx)
+        elif act == "cats":
+            if self._main_scr is not None:
+                self._main_scr.open_cat_filter(after_cb=lambda: self._render(keep=idx))
+            else:
+                self.session.openWithCallback(lambda *_a: self._render(keep=idx), DMCCatFilterScreen, portale.get_filterable_entries())
+        elif act == "servers":
+            self.session.open(iptv_plugin.LineaServerScreen, lambda *_a: self._render(keep=idx))
+        elif act == "rec_mgr":
+            self.session.openWithCallback(lambda *_a: self._render(keep=idx), iptv_plugin.LineaTimerManagerScreen)
+        elif act == "rec_dir":
+            opts = iptv_aufnahmen.rec_dir_choices()
+            opts.append(("Ordner auf Box durchsuchen …", "__BROWSE__"))
+            opts.append(("Pfad manuell eingeben …", "__CUSTOM__"))
+            def _save_rd(pval):
+                s = iptv_speicher.get_settings()
+                s["rec_dir"] = pval
+                iptv_speicher.save_settings(s)
+                iptv_aufnahmen.set_browse_dir("")
+                iptv_aufnahmen.ensure_rec_dir(pval)
+                if self._main_scr is not None:
+                    self._main_scr._tick_clock()
+                    if self._main_scr._is_movies_view():
+                        self._main_scr._reload_hdd_movies()
+                self._render(keep=idx)
+            def _picked_rd(ch):
+                if not ch:
+                    return
+                if ch[1] == "__BROWSE__":
+                    cdir = mc_store.u8(iptv_aufnahmen.ensure_rec_dir(iptv_speicher.get_settings().get("rec_dir")))
+                    par = os.path.dirname(cdir.rstrip("/")) or "/"
+                    self.session.open(iptv_plugin.LineaFolderScreen, start_dir=par, on_pick_cb=_save_rd, allow_default=True)
+                elif ch[1] == "__CUSTOM__":
+                    cdir = mc_store.u8(iptv_aufnahmen.ensure_rec_dir(iptv_speicher.get_settings().get("rec_dir")))
+                    def _typed(txt):
+                        if txt is not None and txt.strip():
+                            _save_rd(txt.strip())
+                    self.session.openWithCallback(_typed, VirtualKeyBoard, title="Aufnahme- & Download-Ordner:", text=cdir)
+                else:
+                    _save_rd(ch[1])
+            self.session.openWithCallback(_picked_rd, ChoiceBox, title="Aufnahme- & Download-Ordner wählen:", list=opts)
+        elif act == "timer_pad":
+            opts = [
+                ("0 Min. Vorlauf / 0 Min. Nachlauf", (0, 0)),
+                ("2 Min. Vorlauf / 5 Min. Nachlauf (Empfohlen)", (2, 5)),
+                ("5 Min. Vorlauf / 10 Min. Nachlauf", (5, 10)),
+                ("5 Min. Vorlauf / 15 Min. Nachlauf", (5, 15)),
+            ]
+            def _picked_pad(ch):
+                if ch:
+                    s = iptv_speicher.get_settings()
+                    s["timer_pre_min"], s["timer_post_min"] = ch[1][0], ch[1][1]
+                    iptv_speicher.save_settings(s)
+                    self._render(keep=idx)
+            self.session.openWithCallback(_picked_pad, ChoiceBox, title="Timer Vor- und Nachlaufzeit:", list=opts)
+        elif act == "buffer":
+            opts = [
+                (iptv_i18n.T("buf_0"), 0),
+                (iptv_i18n.T("buf_2"), 2),
+                (iptv_i18n.T("buf_4"), 4),
+                (iptv_i18n.T("buf_8"), 8),
+                (iptv_i18n.T("buf_16"), 16),
+            ]
+            def _picked_buf(ch):
+                if ch:
+                    s = iptv_speicher.get_settings()
+                    s["buffer_mb"] = ch[1]
+                    iptv_speicher.save_settings(s)
+                    self._render(keep=idx)
+            self.session.openWithCallback(_picked_buf, ChoiceBox, title="Stream RAM-Puffer:", list=opts)
+        elif act == "engine":
+            opts = [
+                (iptv_i18n.T("eng_auto"), "auto"),
+                (iptv_i18n.T("eng_8193"), "8193"),
+                (iptv_i18n.T("eng_4097"), "4097"),
+                (iptv_i18n.T("eng_1"), "1"),
+            ]
+            def _picked_eng(ch):
+                if ch:
+                    s = iptv_speicher.get_settings()
+                    s["engine"] = ch[1]
+                    iptv_speicher.save_settings(s)
+                    self._render(keep=idx)
+            self.session.openWithCallback(_picked_eng, ChoiceBox, title="IPTV Wiedergabe-Engine:", list=opts)
+        elif act == "hls_ffmpeg":
+            ist["hls_ffmpeg"] = not bool(ist.get("hls_ffmpeg", True))
+            iptv_speicher.save_settings(ist)
+            self._render(keep=idx)
+        elif act == "subs":
+            ist["subtitles"] = not bool(ist.get("subtitles", False))
+            iptv_speicher.save_settings(ist)
+            self._render(keep=idx)
+        elif act == "iptv_autostart":
+            ist["autostart"] = not bool(ist.get("autostart", False))
+            iptv_speicher.save_settings(ist)
+            self._render(keep=idx)
+        elif act == "lang":
+            opts = [(iptv_i18n.T("lang_auto") % iptv_i18n.EIGENNAMEN.get(iptv_i18n.system_code(), "DE"), "")]
+            for c in ("de", "en", "es", "pt", "tr", "ar"):
+                opts.append((mc_store.u8(iptv_i18n.EIGENNAMEN[c]), c))
+            def _picked_lang(ch):
+                if ch is not None:
+                    s = iptv_speicher.get_settings()
+                    s["lang"] = ch[1]
+                    iptv_speicher.save_settings(s)
+                    self._render(keep=idx)
+            self.session.openWithCallback(_picked_lang, ChoiceBox, title="Sprache für IPTV-Menüs:", list=opts)
+        elif act == "clear_cache":
+            rem = mc_store.clear_thumbs_cache()
+            self._render(keep=idx)
+            self.session.open(MessageBox, "Temporärer Cache in /tmp geleert (%d Dateien entfernt)." % rem, MessageBox.TYPE_INFO, timeout=2)
+
+
+# ================================================================ Hauptscreen
+class LineaMCMainScreen(Screen):
+    def __init__(self, session):
+        self.skin = mc_skin.build_main_skin()
+        Screen.__init__(self, session)
+        lo = mc_skin.main_layout()
+        iptv_aufnahmen.set_browse_dir("")
+
+        self.focus_col = 0
+        self.active_portal_row = 0
+        self.current_portal_id = ""
+        self.entries = []
+        self.nav_stack = []
+        self._load_seq = 0
+        self._logo_url = ""
+
+        self["brand"] = Label(mc_store.u8(mc_store.DMC_TITLE))
+        self["portal_badge"] = Label("")
+        self["dl_badge"] = Label("")
+        self["clock"] = Label("")
+
+        self["portal_list"] = MCList(lo["c1_list_w"], mc_skin.sy(54), font_big=24, font_small=18)
+        self["col2_title"] = Label("Sender")
+        self["item_list"] = MCList(lo["c2_list_w"], mc_skin.sy(52), font_big=22, font_small=17)
+
+        self["logo"] = Pixmap()
+        self["det_meta"] = Label("")
+        self["det_title"] = Label("")
+        self["det_desc"] = Label("")
+
+        self["key_red"] = Label("Zurück")
+        self["key_green"] = Label("Download")
+        self["key_yellow"] = Label("Suche")
+        self["key_blue"] = Label("Favorit *")
+        self["hint"] = Label("OK = Start · INFO = Details / Kategorien · MENÜ = Optionen · EXIT")
+
+        self["portal_list"].set_focused(True)
+        self["item_list"].set_focused(False)
+
+        self.picload = ePicLoad()
+        self._pic_conn = connect_picload(self.picload, self._on_logo_decoded)
+        self.clock_timer = make_timer()
+        self._clock_conn = connect_timer(self.clock_timer, self._tick_clock)
+        self.det_timer = make_timer()
+        self._det_conn = connect_timer(self.det_timer, self._load_detail)
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfobarEPGActions", "MenuActions"],
+            {
+                "up": self.move_up,
+                "down": self.move_down,
+                "upRepeated": self.move_up,
+                "downRepeated": self.move_down,
+                "left": self.move_left,
+                "right": self.move_right,
+                "nextBouquet": self.page_up,
+                "prevBouquet": self.page_down,
+                "ok": self.press_ok,
+                "cancel": self.press_exit,
+                "red": self.press_back,
+                "green": self.press_download,
+                "yellow": self.open_search,
+                "blue": self.press_blue,
+                "info": self.open_info,
+                "showEventInfo": self.open_info,
+                "menu": self.open_menu,
+            },
+            -2,
+        )
+
+        self.onLayoutFinish.append(self._on_ready)
+        self.onClose.append(self._on_close)
+
+    def _on_ready(self):
+        self._tick_clock()
+        self.clock_timer.start(1000, False)
+        self._build_portals()
+        # Start-Kategorie aus DMC-Einstellungen vorladen
+        want_cat = mc_store.to_unicode(mc_store.get_dmc_settings().get("start_cat") or "cat:tv")
+        rows = self["portal_list"].raw_items()
+        start_idx = 0
+        for i, r in enumerate(rows):
+            if r.get("pid") == want_cat:
+                start_idx = i
+                break
+        else:
+            for i, r in enumerate(rows):
+                if not r.get("is_header") and r.get("pid"):
+                    start_idx = i
+                    break
+        if self["portal_list"].instance is not None:
+            self["portal_list"].moveToIndex(start_idx)
+        self._open_portal_row(start_idx)
+
+        global _UPDATE_CHECKED_SESSION
+        if not _UPDATE_CHECKED_SESSION:
+            _UPDATE_CHECKED_SESSION = True
+            au_m = mc_store.u8(mc_store.get_dmc_settings().get("autoupdate_mode") or "manual")
+            if au_m == "yes":
+                run_online_update_flow(self.session, silent_if_current=True, auto_install=True)
+            elif au_m == "manual":
+                run_online_update_flow(self.session, silent_if_current=True, auto_install=False)
+
+    def _on_close(self):
+        try:
+            self.clock_timer.stop()
+            self.det_timer.stop()
+        except Exception:
+            pass
+
+    def _tick_clock(self):
+        lt = time.localtime()
+        _wd = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+        self["clock"].setText("%s, %s" % (_wd[lt.tm_wday], time.strftime("%d.%m.%Y  %H:%M:%S", lt)))
+        cnt = active_dl_count()
+        self["dl_badge"].setText(("● DL (%d) läuft…" % cnt) if cnt > 0 else mc_store.u8(mc_store.default_rec_dir()))
+
+    def _build_portals(self):
+        all_cats = portale.get_categories()
+        hid = set(mc_store.hidden_cats())
+        vis_cats = [c for c in all_cats if c["id"] not in hid]
+        if not vis_cats:
+            vis_cats = [c for c in all_cats if c["id"] == "cat:tv"] or all_cats[:1]
+        rows = []
+        added_pers_hdr = False
+        for c in vis_cats:
+            if c.get("group") == "pers" and not added_pers_hdr:
+                rows.append({"label": "── MEINS ──", "is_header": True})
+                added_pers_hdr = True
+            lbl = c["name"]
+            if c["id"] == "fav":
+                lbl = "Favoriten (%d)" % len(mc_store.favorites())
+            elif c["id"] == "recent":
+                lbl = "Zuletzt gesehen (%d)" % len(mc_store.recent_list())
+            rows.append({"label": lbl, "pid": c["id"], "pname": c["name"]})
+        keep_idx = 0
+        if self.current_portal_id:
+            for i, r in enumerate(rows):
+                if r.get("pid") == self.current_portal_id:
+                    keep_idx = i
+                    break
+            else:
+                for i, r in enumerate(rows):
+                    if not r.get("is_header") and r.get("pid"):
+                        keep_idx = i
+                        break
+        else:
+            keep_idx = max(0, min(self.active_portal_row, len(rows) - 1))
+        self.active_portal_row = keep_idx
+        self["portal_list"].set_items(rows, keep_index=keep_idx)
+
+    def _set_focus_col(self, col):
+        self.focus_col = col
+        self["portal_list"].set_focused(col == 0)
+        self["item_list"].set_focused(col == 1)
+
+    def _move_list(self, lst, direction):
+        if lst.instance is None:
+            return
+        if direction == "up":
+            lst.up()
+        elif direction == "down":
+            lst.down()
+        elif direction == "pageUp":
+            lst.pageUp()
+        elif direction == "pageDown":
+            lst.pageDown()
+
+    def move_up(self):
+        if self.focus_col == 0:
+            self._move_list(self["portal_list"], "up")
+            cur = self["portal_list"].current_raw()
+            if cur and cur.get("is_header"):
+                self._move_list(self["portal_list"], "up")
+                cur2 = self["portal_list"].current_raw()
+                if cur2 and cur2.get("is_header"):
+                    self._move_list(self["portal_list"], "down")
+            self._open_portal_row(self["portal_list"].getSelectedIndex())
+        else:
+            self._move_list(self["item_list"], "up")
+            cur = self["item_list"].current_raw()
+            if cur and cur.get("is_header"):
+                self._move_list(self["item_list"], "up")
+                cur2 = self["item_list"].current_raw()
+                if cur2 and cur2.get("is_header"):
+                    self._move_list(self["item_list"], "down")
+            self._schedule_detail()
+
+    def move_down(self):
+        if self.focus_col == 0:
+            self._move_list(self["portal_list"], "down")
+            cur = self["portal_list"].current_raw()
+            if cur and cur.get("is_header"):
+                self._move_list(self["portal_list"], "down")
+                cur2 = self["portal_list"].current_raw()
+                if cur2 and cur2.get("is_header"):
+                    self._move_list(self["portal_list"], "up")
+            self._open_portal_row(self["portal_list"].getSelectedIndex())
+        else:
+            self._move_list(self["item_list"], "down")
+            cur = self["item_list"].current_raw()
+            if cur and cur.get("is_header"):
+                self._move_list(self["item_list"], "down")
+                cur2 = self["item_list"].current_raw()
+                if cur2 and cur2.get("is_header"):
+                    self._move_list(self["item_list"], "up")
+            self._schedule_detail()
+
+    def page_up(self):
+        lst = self["portal_list"] if self.focus_col == 0 else self["item_list"]
+        self._move_list(lst, "pageUp")
+        cur = lst.current_raw()
+        if cur and cur.get("is_header"):
+            self._move_list(lst, "down")
+        if self.focus_col == 0:
+            self._open_portal_row(lst.getSelectedIndex())
+        else:
+            self._schedule_detail()
+
+    def page_down(self):
+        lst = self["portal_list"] if self.focus_col == 0 else self["item_list"]
+        self._move_list(lst, "pageDown")
+        cur = lst.current_raw()
+        if cur and cur.get("is_header"):
+            self._move_list(lst, "up")
+        if self.focus_col == 0:
+            self._open_portal_row(lst.getSelectedIndex())
+        else:
+            self._schedule_detail()
+
+    def move_left(self):
+        if self.focus_col == 1:
+            self._set_focus_col(0)
+
+    def move_right(self):
+        if self.focus_col == 0 and self.entries:
+            self._set_focus_col(1)
+            self._schedule_detail()
+
+    def _open_portal_row(self, idx):
+        rows = self["portal_list"].raw_items()
+        if not (0 <= idx < len(rows)):
+            return
+        row = rows[idx]
+        if row.get("is_header") or not row.get("pid"):
+            return
+        self.active_portal_row = idx
+        self["portal_list"].set_active_index(idx)
+        pid = row["pid"]
+        pname = row["pname"]
+        self.current_portal_id = pid
+        self.nav_stack = []
+        self._load_seq += 1
+        my_seq = self._load_seq
+        self["portal_badge"].setText(mc_store.u8(pname))
+        self["col2_title"].setText("Lade %s …" % mc_store.u8(pname))
+
+        def worker():
+            try:
+                loaded = portale.load_portal(pid)
+                err = None
+            except Exception as e:
+                loaded, err = [], str(e)
+
+            def apply():
+                if my_seq != self._load_seq:
+                    return
+                if err:
+                    self["col2_title"].setText("%s · Fehler" % mc_store.u8(pname))
+                    self["det_title"].setText("Ladefehler")
+                    self["det_desc"].setText(mc_store.u8(err))
+                    self.entries = []
+                    self["item_list"].set_items([])
+                    return
+                self.entries = loaded
+                cnt = len([x for x in loaded if not x.get("is_header") and not x.get("no_fav")])
+                keep_pos = 0
+                if pid == "cat:tv":
+                    self["col2_title"].setText("TV · Bereiche (%d)" % len(loaded))
+                elif pid == "cat:musik":
+                    self["col2_title"].setText("Musik · Radio.de, Audiothek & Webradio")
+                elif pid == "cat:social":
+                    self["col2_title"].setText("Social Media (%d)" % len(loaded))
+                elif pid == "cat:plugins":
+                    self["col2_title"].setText("Plugins (%d)" % len(loaded))
+                elif pid == "cat:movies":
+                    m_cnt = len([x for x in loaded if x.get("mc_kind") == "hdd_movie"])
+                    self["col2_title"].setText("Movieplayer · %s (%d)" % (mc_store.u8(iptv_aufnahmen.get_browse_dir()), m_cnt))
+                    keep_pos = 1 if m_cnt > 0 else 0
+                else:
+                    self["col2_title"].setText("%s (%d)" % (mc_store.u8(pname), cnt if cnt else len(loaded)))
+                self._refresh_item_rows(keep_idx=keep_pos)
+                self._schedule_detail()
+
+            run_ui(apply)
+
+        t = threading.Thread(target=worker)
+        t.daemon = True
+        t.start()
+
+    def _refresh_item_rows(self, keep_idx=None):
+        if keep_idx is None:
+            keep_idx = self["item_list"].getSelectedIndex()
+        fav_keys = set(mc_store.item_key(x) for x in mc_store.favorites())
+        res_map = mc_store.all_resumes()
+        iptv_seen = iptv_speicher.seen_set()
+        iptv_res = iptv_speicher.all_resumes()
+        rows = []
+        for it in self.entries:
+            if it.get("is_header"):
+                rows.append({"label": it.get("name", ""), "is_header": True, "it": it})
+                continue
+            pref = ""
+            if it.get("is_back"):
+                pref = "↩ "
+            elif it.get("is_folder"):
+                pref = "▸ "
+            elif it.get("mc_kind") == "hdd_movie":
+                rsec = iptv_res.get(iptv_speicher.watch_key(it), 0)
+                if rsec >= 15:
+                    pref += "▶ %s · " % mc_store.u8(iptv_speicher.fmt_resume(rsec))
+                elif iptv_speicher.watch_key(it) in iptv_seen:
+                    pref += "√ "
+            else:
+                k = mc_store.item_key(it)
+                if k in fav_keys:
+                    pref += "* "
+                rsec = res_map.get(k, 0)
+                if rsec >= 15:
+                    pref += "▶ %s · " % mc_store.u8(mc_store.fmt_sec(rsec))
+            rows.append({"label": mc_store.u8(pref) + mc_store.u8(it.get("name") or ""), "it": it})
+        self["item_list"].set_items(rows, keep_index=max(0, keep_idx))
+
+    def _schedule_detail(self):
+        self.det_timer.stop()
+        self.det_timer.start(140, True)
+
+    def _load_detail(self):
+        cur = self["item_list"].current_raw()
+        it = cur.get("it") if cur else None
+        if not it or it.get("is_header"):
+            self["det_meta"].setText("")
+            self["det_title"].setText("")
+            self["det_desc"].setText("")
+            return
+        meta = []
+        if it.get("cat_name"):
+            meta.append(mc_store.u8(it["cat_name"]))
+        if it.get("duration"):
+            meta.append(mc_store.u8(it["duration"]))
+        if it.get("mc_kind") == "hdd_movie":
+            rsec = iptv_speicher.get_resume(iptv_speicher.watch_key(it))
+        else:
+            rsec = mc_store.get_resume(it)
+        if rsec >= 15:
+            meta.append("▶ Ab %s" % mc_store.u8(mc_store.fmt_sec(rsec)))
+        self["det_meta"].setText("  ·  ".join(meta))
+        self["det_title"].setText(mc_store.u8(it.get("name") or ""))
+        self["det_desc"].setText(mc_store.u8(it.get("plot") or it.get("cat_name") or ""))
+
+        can_dl = bool(it.get("url") and not (it.get("url") or "").startswith("/") and ".m3u8" not in (it.get("url") or "").lower() and not it.get("is_live"))
+        self["key_green"].setText("Download" if can_dl else "")
+        self["key_blue"].setText("Gesehen" if it.get("mc_kind") == "hdd_movie" else ("Favorit" if not it.get("no_fav") else ""))
+        self["key_red"].setText("Ordner hoch" if self.nav_stack else "Zurück")
+
+        lurl = it.get("logo") or ""
+        if lurl != self._logo_url:
+            self._logo_url = lurl
+            _set_widget_pixmap(self["logo"], None)
+            if lurl:
+                portale.fetch_thumb_async(lurl, lambda u, path: run_ui(self._show_logo, u, path))
+
+    def _show_logo(self, url, path):
+        if url != self._logo_url or not os.path.exists(path) or self.instance is None:
+            return
+        try:
+            sz = self["logo"].instance.size()
+            self.picload.setPara((sz.width(), sz.height(), 1, 1, False, 1, "#000D1114"))
+            self.picload.startDecode(mc_store.u8(path))
+        except Exception:
+            pass
+
+    def _on_logo_decoded(self, picInfo=None):
+        try:
+            ptr = self.picload.getData()
+            if ptr is not None:
+                _set_widget_pixmap(self["logo"], ptr)
+        except Exception:
+            pass
+
+    def press_ok(self):
+        if self.focus_col == 0:
+            if self.entries:
+                self._set_focus_col(1)
+                self._schedule_detail()
+            return
+        cur = self["item_list"].current_raw()
+        it = cur.get("it") if cur else None
+        if not it or it.get("is_header"):
+            return
+        if it.get("is_back"):
+            self.press_back()
+            return
+
+        # Generischer Ordner / IPTV / HDD Movieplayer / Mediathek-Suche
+        fk = it.get("folder_kind")
+        if fk == "yt_action":
+            self._run_yt_action(it.get("folder_arg"))
+            return
+        if fk == "mp_action":
+            self._run_mp_action(it.get("folder_arg"))
+            return
+        if fk == "iptv_action":
+            self._run_iptv_action(it.get("folder_arg"))
+            return
+        if fk == "open_movies":
+            self.nav_stack.append((self["col2_title"].getText(), self.entries, self["item_list"].getSelectedIndex()))
+            self._reload_hdd_movies()
+            return
+        if fk == "hdd_browse":
+            self._open_hdd_folder_browser(it.get("folder_arg"))
+            return
+        if it.get("mc_kind") == "hdd_movie":
+            self._play_hdd_movie(it)
+            return
+        if fk == "search":
+            self._prompt_portal_search(it.get("folder_arg"), it.get("cat_name") or "Mediathek")
+            return
+        if fk or it.get("nk_cat_id") is not None:
+            self._push_and_load(
+                it.get("name") or "Ordner",
+                lambda item=it: portale.load_folder(item),
+            )
+            return
+
+        # Bereits aufgelöste Stream-URL vorhanden (außer dynamisch zu erneuernde Live-Quellen)
+        if it.get("url") and not it.get("needs_resolve"):
+            self._play_item(it)
+            return
+
+        # Dynamisch auflösen (ARD / ARTE / Pluto / Twitch / Redirect)
+        prev_col2 = self["col2_title"].getText()
+        self["col2_title"].setText("Löse Stream auf …")
+        my_seq = self._load_seq
+
+        def worker():
+            try:
+                if it.get("needs_resolve"):
+                    u = fast_portale.resolve_live_stream(it)
+                    sub = None
+                elif it.get("portal") == "arte_home":
+                    u = portale.resolve_arte_stream(it)
+                    sub = None
+                elif it.get("portal") == "ard_home":
+                    sub, u = portale.resolve_ard_item(it)
+                else:
+                    sub, u = None, ""
+                err = None
+            except Exception as e:
+                sub, u, err = None, "", str(e)
+
+            def done():
+                if my_seq != self._load_seq:
+                    return
+                if err or (not u and not sub):
+                    self["col2_title"].setText(prev_col2)
+                    self.session.open(MessageBox, "Stream konnte nicht aufgelöst werden.\n%s" % mc_store.u8(err or ""), MessageBox.TYPE_ERROR, timeout=3)
+                    return
+                if sub:
+                    self.nav_stack.append((prev_col2, self.entries, self["item_list"].getSelectedIndex()))
+                    back_it = {"name": "... Zurück", "is_back": True, "portal": it.get("portal")}
+                    self.entries = [back_it] + sub
+                    self["col2_title"].setText(mc_store.u8(it.get("name") or "Beiträge"))
+                    self._refresh_item_rows(keep_idx=1 if sub else 0)
+                    self._schedule_detail()
+                elif u:
+                    self["col2_title"].setText(prev_col2)
+                    play_it = dict(it)
+                    play_it["url"] = u
+                    self._play_item(play_it)
+
+            run_ui(done)
+
+        t = threading.Thread(target=worker)
+        t.daemon = True
+        t.start()
+
+    def _push_and_load(self, title, loader_fn):
+        self.nav_stack.append((self["col2_title"].getText(), self.entries, self["item_list"].getSelectedIndex()))
+        self._load_seq += 1
+        my_seq = self._load_seq
+        self["col2_title"].setText("Lade %s …" % mc_store.u8(title))
+
+        def worker():
+            try:
+                res = loader_fn()
+                err = None
+            except Exception as e:
+                res, err = [], str(e)
+
+            def done():
+                if my_seq != self._load_seq:
+                    return
+                if err:
+                    self.press_back()
+                    self.session.open(MessageBox, "Ladefehler: %s" % mc_store.u8(err), MessageBox.TYPE_ERROR, timeout=3)
+                    return
+                back_it = {"name": "... Zurück", "is_back": True}
+                self.entries = [back_it] + res
+                self["col2_title"].setText("%s (%d)" % (mc_store.u8(title), len(res)))
+                self._refresh_item_rows(keep_idx=1 if res else 0)
+                self._schedule_detail()
+
+            run_ui(done)
+
+        t = threading.Thread(target=worker)
+        t.daemon = True
+        t.start()
+
+    def _play_item(self, it):
+        def _launch(rsec):
+            self.session.openWithCallback(
+                self._after_play,
+                LineaMCPlayerScreen,
+                it,
+                lambda: run_ui(self._refresh_item_rows),
+                resume_sec=rsec,
+            )
+
+        ask_resume_and_play(self.session, it, _launch)
+
+    def _after_play(self, *_args):
+        self._build_portals()
+        self._refresh_item_rows()
+        self._schedule_detail()
+
+    def press_back(self):
+        if self.nav_stack:
+            prev_title, prev_items, prev_idx = self.nav_stack.pop()
+            self.entries = prev_items
+            self["col2_title"].setText(prev_title)
+            self._refresh_item_rows(keep_idx=prev_idx)
+            self._schedule_detail()
+            return
+        self.press_exit()
+
+    def press_exit(self):
+        if self.focus_col == 1:
+            if self.nav_stack:
+                self.press_back()
+                return
+            self._set_focus_col(0)
+            return
+        self.close()
+
+    def press_download(self):
+        cur = self["item_list"].current_raw()
+        it = cur.get("it") if cur else None
+        if not it or it.get("is_header") or it.get("is_folder") or it.get("is_back"):
+            return
+        if not it.get("url") or (it.get("url") or "").startswith("/"):
+            return
+        if ".m3u8" in it["url"].lower() or it.get("is_live"):
+            self.session.open(MessageBox, "Direkter Download wird bei MP4-Mediathek-Beiträgen & Netzkino unterstützt.", MessageBox.TYPE_INFO, timeout=2)
+            return
+        job, st = start_download(it, on_done=self._tick_clock)
+        self._tick_clock()
+        if st == "started" and job:
+            self.session.open(MessageBox, "Download gestartet:\n%s" % mc_store.u8(job["path"]), MessageBox.TYPE_INFO, timeout=2)
+        else:
+            self.session.open(MessageBox, "Download läuft bereits.", MessageBox.TYPE_INFO, timeout=2)
+
+    def press_blue(self):
+        cur = self["item_list"].current_raw()
+        it = cur.get("it") if cur else None
+        if not it or it.get("is_header") or it.get("is_back"):
+            return
+        if it.get("mc_kind") == "hdd_movie":
+            an = iptv_speicher.toggle_seen(iptv_speicher.watch_key(it))
+            self._refresh_item_rows()
+            self._load_detail()
+            self.session.open(MessageBox, "Als gesehen markiert." if an else "Gesehen-Markierung entfernt.", MessageBox.TYPE_INFO, timeout=2)
+            return
+        if it.get("no_fav"):
+            return
+        on = mc_store.toggle_fav(it)
+        self._build_portals()
+        self._refresh_item_rows()
+        self.session.open(MessageBox, "Zu Favoriten hinzugefügt." if on else "Aus Favoriten entfernt.", MessageBox.TYPE_INFO, timeout=2)
+
+    def open_info(self):
+        if self.focus_col == 0:
+            self.open_cat_filter()
+            return
+        cur = self["item_list"].current_raw()
+        it = cur.get("it") if cur else None
+        if not it or it.get("is_header") or it.get("is_back"):
+            return
+        if it.get("folder_kind") == "hdd_browse":
+            self._hdd_enrich_all()
+            return
+        if it.get("mc_kind") == "hdd_movie":
+            self._open_hdd_meta_menu(it)
+            return
+        self.session.open(LineaMCDetailScreen, it, on_dl_cb=self._tick_clock)
+
+    def _is_movies_view(self):
+        return (self.current_portal_id == "cat:movies") or any(
+            x.get("mc_kind") == "hdd_movie" or x.get("folder_kind") == "hdd_browse"
+            for x in (self.entries or [])
+        )
+
+    def open_cat_filter(self, after_cb=None):
+        def _after_cats(saved=False):
+            if saved:
+                prev_pid = self.current_portal_id
+                self._build_portals()
+                rows = self["portal_list"].raw_items()
+                if prev_pid in set(mc_store.hidden_cats()):
+                    idx = 0
+                    for i, r in enumerate(rows):
+                        if not r.get("is_header") and r.get("pid"):
+                            idx = i
+                            break
+                    if self["portal_list"].instance is not None:
+                        self["portal_list"].moveToIndex(idx)
+                    self._set_focus_col(0)
+                    self._open_portal_row(idx)
+                elif not self.nav_stack:
+                    self._open_portal_row(self["portal_list"].getSelectedIndex())
+            if after_cb:
+                after_cb()
+
+        self.session.openWithCallback(_after_cats, DMCCatFilterScreen, portale.get_filterable_entries())
+
+    def open_menu(self):
+        cur = self["item_list"].current_raw()
+        it = cur.get("it") if cur else None
+        in_movies = self._is_movies_view()
+        sel_movie = it if (in_movies and it and it.get("mc_kind") == "hdd_movie") else None
+        self.session.open(DMCSettingsScreen, main_scr=self, sel_movie=sel_movie, in_movies=in_movies)
+
+    def open_movie_tools_menu(self, sel_movie=None):
+        opts = []
+        if sel_movie:
+            m_name = mc_store.u8(sel_movie.get("name") or os.path.basename(sel_movie.get("url") or "Film"))
+            opts.append(("Film in Papierkorb verschieben: %s" % m_name, "mv_trash"))
+            opts.append(("Film endgültig löschen: %s" % m_name, "mv_delete"))
+            opts.append(("Cover & Beschreibung laden: %s" % m_name, "mv_enrich_one"))
+            opts.append(("Cover & Beschreibung mit Titel-Suche laden", "mv_enrich_custom"))
+
+        opts.append(("Fehlende Cover & Beschreibungen (alle) laden", "mv_enrich_all"))
+        _td, _mcnt, tfiles, tmb = iptv_aufnahmen.trash_info()
+        if tfiles > 0:
+            t_lbl = ("%.1f GB" % (tmb / 1024.0)) if tmb >= 1024.0 else ("%.0f MB" % tmb)
+            opts.append(("Papierkorb leeren (%d Dateien · %s)" % (tfiles, t_lbl), "mv_empty_trash"))
+        else:
+            opts.append(("Papierkorb leeren (leer)", "mv_empty_trash"))
+        opts.append(("Ordner wechseln (%s)" % mc_store.u8(iptv_aufnahmen.get_browse_dir()), "mv_folder"))
+
+        def _on_pick(sel):
+            if not sel:
+                return
+            act = sel[1]
+            if act == "mv_trash" and sel_movie:
+                self._trash_hdd_movie(sel_movie)
+            elif act == "mv_delete" and sel_movie:
+                self._delete_hdd_movie(sel_movie)
+            elif act == "mv_enrich_one" and sel_movie:
+                self._hdd_enrich_one(sel_movie)
+            elif act == "mv_enrich_custom" and sel_movie:
+                self._prompt_hdd_enrich(sel_movie)
+            elif act == "mv_enrich_all":
+                self._hdd_enrich_all()
+            elif act == "mv_empty_trash":
+                self._empty_hdd_trash()
+            elif act == "mv_folder":
+                self._open_hdd_folder_browser()
+
+        self.session.openWithCallback(_on_pick, ChoiceBox, title="Movieplayer · Film-Verwaltung", list=opts)
+
+    def _run_mp_action(self, act):
+        br = portale._load_mp_bridge()
+        if not br or not br.is_available():
+            self.session.open(MessageBox, "Bitte erst das MediaPortal installieren!", MessageBox.TYPE_INFO, timeout=4)
+            return
+        try:
+            br.launch(self.session, act or "open")
+        except Exception as e:
+            self.session.open(MessageBox, "MediaPortal konnte nicht gestartet werden:\n%s" % mc_store.u8(str(e)), MessageBox.TYPE_ERROR, timeout=4)
+
+    # ---------------- YouTube, IPTV & HDD Movieplayer Integration ----------------
+    def _run_yt_action(self, act):
+        def _after_yt(*_args):
+            if any(x.get("folder_kind") == "yt_action" for x in (self.entries or [])):
+                has_back = bool(self.nav_stack)
+                items = portale.load_youtube_menu()
+                self.entries = ([{"name": "... Zurück", "is_back": True}] + items) if has_back else items
+                self._refresh_item_rows(keep_idx=self["item_list"].getSelectedIndex())
+                self._schedule_detail()
+            self._tick_clock()
+
+        sc = None if (not act or act == "open_all") else act
+        self.session.openWithCallback(_after_yt, yt_plugin.DMCYTMainScreen, start_cat=sc)
+
+    def _run_iptv_action(self, act):
+        def _after_iptv(*_args):
+            if any(x.get("folder_kind") == "iptv_action" for x in (self.entries or [])):
+                has_back = bool(self.nav_stack)
+                items = portale.load_iptv_menu()
+                self.entries = ([{"name": "... Zurück", "is_back": True}] + items) if has_back else items
+                self._refresh_item_rows(keep_idx=self["item_list"].getSelectedIndex())
+                self._schedule_detail()
+
+        if act == "open_all":
+            self.session.openWithCallback(_after_iptv, iptv_plugin.LineaMainScreen)
+        elif act == "open_live":
+            self.session.openWithCallback(_after_iptv, iptv_plugin.LineaMainScreen, start_mode="live")
+        elif act == "open_vod":
+            self.session.openWithCallback(_after_iptv, iptv_plugin.LineaMainScreen, start_mode="vod")
+        elif act == "open_series":
+            self.session.openWithCallback(_after_iptv, iptv_plugin.LineaMainScreen, start_mode="series")
+        elif act == "servers":
+            self.session.open(iptv_plugin.LineaServerScreen, _after_iptv)
+        elif act == "timers":
+            self.session.open(iptv_plugin.LineaTimerManagerScreen)
+        elif act == "settings":
+            self.open_menu()
+
+    def _reload_hdd_movies(self, keep_idx=None):
+        loaded = portale.load_hdd_movies()
+        has_back = bool(self.nav_stack)
+        if has_back:
+            loaded = [{"name": "... Zurück", "is_back": True}] + loaded
+        self.entries = loaded
+        m_cnt = len([x for x in loaded if x.get("mc_kind") == "hdd_movie"])
+        self["col2_title"].setText("Movieplayer · %s (%d)" % (mc_store.u8(iptv_aufnahmen.get_browse_dir()), m_cnt))
+        if keep_idx is None:
+            off = 1 if has_back else 0
+            keep_idx = (off + 1) if m_cnt > 0 else off
+        self._refresh_item_rows(keep_idx=keep_idx)
+        self._schedule_detail()
+
+    def _open_hdd_folder_browser(self, cur_dir=None):
+        base = mc_store.u8(cur_dir or iptv_aufnahmen.get_browse_dir())
+        norm = base.rstrip("/") or "/"
+        start = os.path.dirname(norm) or "/"
+        if not os.path.isdir(start):
+            start = base
+
+        def on_picked(new_dir):
+            if not new_dir:
+                return
+            iptv_aufnahmen.set_browse_dir(new_dir)
+            self._reload_hdd_movies()
+
+        self.session.open(iptv_plugin.LineaFolderScreen, start_dir=start, on_pick_cb=on_picked, allow_default=True)
+
+    def _play_hdd_movie(self, it):
+        movies = [x for x in self.entries if x.get("mc_kind") == "hdd_movie"]
+        idx = 0
+        for i, m in enumerate(movies):
+            if m.get("url") == it.get("url"):
+                idx = i
+                break
+        srv = iptv_speicher.server_active()
+        mb = int(iptv_speicher.get_settings().get("buffer_mb", 4))
+
+        def _launch(rsec):
+            self.session.openWithCallback(
+                self._after_play,
+                iptv_plugin.LineaPlayerScreen,
+                movies,
+                idx,
+                srv,
+                mb,
+                lambda: run_ui(self._refresh_item_rows),
+                resume_sec=rsec,
+            )
+
+        iptv_plugin.ask_resume_and_play(self.session, it, _launch)
+
+    def _prompt_hdd_enrich(self, ch):
+        q_def, _yr = iptv_aufnahmen.clean_movie_query(ch.get("name") or "")
+
+        def on_kb(txt):
+            if txt is not None and txt.strip():
+                self._hdd_enrich_one(ch, custom_title=txt.strip())
+
+        self.session.openWithCallback(on_kb, VirtualKeyBoard, title=iptv_i18n.T("meta_prompt_title"), text=mc_store.u8(q_def))
+
+    def _trash_hdd_movie(self, ch):
+        nm = mc_store.u8(ch.get("name") or os.path.basename(ch.get("url") or ""))
+
+        def on_conf(ok):
+            if not ok:
+                return
+            if iptv_aufnahmen.move_to_trash(ch):
+                self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
+                self.session.open(MessageBox, "In den Papierkorb verschoben:\n%s" % nm, MessageBox.TYPE_INFO, timeout=2)
+            else:
+                self.session.open(MessageBox, "Fehler beim Verschieben in den Papierkorb:\n%s" % nm, MessageBox.TYPE_ERROR, timeout=3)
+
+        self.session.openWithCallback(on_conf, MessageBox, "Film in den Papierkorb verschieben?\n\n%s" % nm, MessageBox.TYPE_YESNO)
+
+    def _delete_hdd_movie(self, ch):
+        nm = mc_store.u8(ch.get("name") or os.path.basename(ch.get("url") or ""))
+
+        def on_conf(ok):
+            if not ok:
+                return
+            if iptv_aufnahmen.delete_local_movie(ch):
+                self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
+                self.session.open(MessageBox, iptv_i18n.T("rec_deleted") % nm, MessageBox.TYPE_INFO, timeout=2)
+            else:
+                self.session.open(MessageBox, iptv_i18n.T("rec_delete_err") % nm, MessageBox.TYPE_ERROR, timeout=3)
+
+        self.session.openWithCallback(on_conf, MessageBox, iptv_i18n.T("rec_delete_confirm") % nm, MessageBox.TYPE_YESNO)
+
+    def _empty_hdd_trash(self):
+        tdir, mcnt, fcnt, tmb = iptv_aufnahmen.trash_info()
+        if fcnt <= 0:
+            self.session.open(MessageBox, "Der Papierkorb ist bereits leer:\n%s" % mc_store.u8(tdir), MessageBox.TYPE_INFO, timeout=2)
+            return
+        sz_txt = ("%.1f GB" % (tmb / 1024.0)) if tmb >= 1024.0 else ("%.0f MB" % tmb)
+
+        def on_conf(ok):
+            if not ok:
+                return
+            rem, freed_mb = iptv_aufnahmen.empty_trash()
+            f_txt = ("%.1f GB" % (freed_mb / 1024.0)) if freed_mb >= 1024.0 else ("%.0f MB" % freed_mb)
+            self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
+            self.session.open(MessageBox, "Papierkorb geleert!\n%d Dateien gelöscht (%s frei)." % (rem, f_txt), MessageBox.TYPE_INFO, timeout=3)
+
+        self.session.openWithCallback(
+            on_conf,
+            MessageBox,
+            "Papierkorb jetzt endgültig leeren?\n\nOrdner: %s\nFilme: %d  ·  Dateien gesamt: %d (%s)" % (mc_store.u8(tdir), mcnt, fcnt, sz_txt),
+            MessageBox.TYPE_YESNO,
+        )
+
+    def _open_hdd_meta_menu(self, ch):
+        _td, _mc, fcnt, _tmb = iptv_aufnahmen.trash_info()
+        opts = [
+            (iptv_i18n.T("meta_fetch_one"), "one"),
+            (iptv_i18n.T("meta_fetch_custom"), "custom"),
+            (iptv_i18n.T("meta_fetch_all"), "all"),
+            (iptv_i18n.T("meta_show_info"), "info"),
+            ("In Papierkorb verschieben", "trash"),
+            (iptv_i18n.T("act_rec_delete"), "delete"),
+            ("Papierkorb leeren (%d)" % fcnt, "empty_trash"),
+        ]
+
+        def on_pick(sel):
+            if not sel:
+                return
+            act = sel[1]
+            if act == "one":
+                self._hdd_enrich_one(ch)
+            elif act == "custom":
+                self._prompt_hdd_enrich(ch)
+            elif act == "all":
+                self._hdd_enrich_all()
+            elif act == "info":
+                self.session.open(iptv_plugin.LineaEventInfoScreen, ch, iptv_speicher.server_active(), [])
+            elif act == "trash":
+                self._trash_hdd_movie(ch)
+            elif act == "delete":
+                self._delete_hdd_movie(ch)
+            elif act == "empty_trash":
+                self._empty_hdd_trash()
+
+        self.session.openWithCallback(on_pick, ChoiceBox, title=iptv_i18n.T("meta_menu_title") % mc_store.u8(ch.get("name") or ""), list=opts)
+
+    def _hdd_enrich_one(self, ch, custom_title=None):
+        q_show = custom_title or (iptv_aufnahmen.clean_movie_query(ch.get("name") or "")[0])
+        self["det_desc"].setText(iptv_i18n.T("meta_fetching") % mc_store.u8(q_show))
+
+        def worker():
+            ok, gp, gd, q_used = iptv_aufnahmen.enrich_local_movie(ch, custom_query=custom_title, srv=iptv_speicher.server_active(), all_cats=[], force=True)
+
+            def done():
+                self._logo_url = ""
+                self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
+                if ok:
+                    msg = iptv_i18n.T("meta_done_one") % (mc_store.u8(q_used), "Ja" if gp else "Nein", "Ja" if gd else "Nein")
+                else:
+                    msg = iptv_i18n.T("meta_none_found") % mc_store.u8(q_used)
+                self.session.open(MessageBox, msg, MessageBox.TYPE_INFO, timeout=3)
+
+            run_ui(done)
+
+        t = threading.Thread(target=worker)
+        t.daemon = True
+        t.start()
+
+    def _hdd_enrich_all(self):
+        self["det_desc"].setText("Lade fehlende Poster & Beschreibungen …")
+
+        def on_prog(idx, total, nm):
+            run_ui(lambda: self["det_desc"].setText("Lade (%d/%d): %s" % (idx, total, mc_store.u8(nm))))
+
+        def worker():
+            updated, total = iptv_aufnahmen.enrich_missing_local_movies(srv=iptv_speicher.server_active(), all_cats=[], progress_cb=on_prog)
+
+            def done():
+                self._logo_url = ""
+                self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
+                msg = iptv_i18n.T("meta_all_present") if total == 0 else (iptv_i18n.T("meta_done_all") % (updated, total))
+                self.session.open(MessageBox, msg, MessageBox.TYPE_INFO, timeout=3)
+
+            run_ui(done)
+
+        t = threading.Thread(target=worker)
+        t.daemon = True
+        t.start()
+
+    def _prompt_portal_search(self, target_arg, title_hint="Mediathek"):
+        def on_q(q):
+            if not q or not q.strip():
+                return
+            q_s = mc_store.u8(q.strip())
+            self._push_and_load(
+                "Suche „%s“" % q_s,
+                lambda: portale.search_portal(target_arg, q_s),
+            )
+
+        self.session.openWithCallback(
+            on_q,
+            VirtualKeyBoard,
+            title="%s:" % mc_store.u8(title_hint),
+            text="",
+        )
+
+    def open_search(self):
+        def on_q(q):
+            if not q or not q.strip():
+                return
+            q_s = mc_store.u8(q.strip())
+            self.nav_stack = []
+            self._load_seq += 1
+            my_seq = self._load_seq
+            self["portal_badge"].setText("Suche: %s" % q_s)
+            self["col2_title"].setText("Durchsuche Mediatheken & Netzkino …")
+
+            def worker():
+                try:
+                    res = portale.search_all(q_s)
+                    err = None
+                except Exception as e:
+                    res, err = [], str(e)
+
+                def done():
+                    if my_seq != self._load_seq:
+                        return
+                    if err:
+                        self["col2_title"].setText("Suchfehler")
+                        return
+                    self.entries = res
+                    self["col2_title"].setText("Suche „%s“ (%d)" % (q_s, len(res)))
+                    self._refresh_item_rows(keep_idx=0)
+                    self._set_focus_col(1 if res else 0)
+                    self._schedule_detail()
+                    if not res:
+                        self.session.open(MessageBox, "Keine Treffer für „%s“." % q_s, MessageBox.TYPE_INFO, timeout=2)
+
+                run_ui(done)
+
+            t = threading.Thread(target=worker)
+            t.daemon = True
+            t.start()
+
+        self.session.openWithCallback(on_q, VirtualKeyBoard, title="Mediatheken & Netzkino durchsuchen:", text="")
+
+
+_BOOT_TIMER = None
+_BOOT_CONN = None
+_BOOT_DONE = False
+_BOOT_TRIES = 0
+
+
+def main(session, **kwargs):
+    session.open(LineaMCMainScreen)
+
+
+def sessionstart(reason, **kwargs):
+    global _BOOT_TIMER, _BOOT_CONN, _BOOT_DONE, _BOOT_TRIES
+    if reason == 0 and not _BOOT_DONE and "session" in kwargs:
+        _BOOT_DONE = True
+        sess = kwargs["session"]
+        try:
+            boot_on = bool(mc_store.get_dmc_settings().get("boot_open"))
+        except Exception:
+            boot_on = False
+        if boot_on:
+            _BOOT_TRIES = 0
+
+            def _try_open():
+                global _BOOT_TRIES
+                _BOOT_TRIES += 1
+                try:
+                    from Screens.InfoBar import InfoBar
+                    if InfoBar.instance is None and _BOOT_TRIES < 15:
+                        _BOOT_TIMER.start(1000, True)
+                        return
+                except Exception:
+                    pass
+                try:
+                    sess.open(LineaMCMainScreen)
+                except Exception:
+                    pass
+
+            _BOOT_TIMER = make_timer()
+            _BOOT_CONN = connect_timer(_BOOT_TIMER, _try_open)
+            _BOOT_TIMER.start(2500, True)
+
+
+def autostart(reason, **kwargs):
+    if reason == 0:
+        iptv_aufnahmen.ensure_scheduler_started()
+        def _bg_housekeeping():
+            try:
+                mc_store.cleanup_legacy_caches()
+                mc_store.prune_tmp_caches()
+            except Exception:
+                pass
+        th = threading.Thread(target=_bg_housekeeping)
+        th.daemon = True
+        th.start()
+    elif reason == 1:
+        iptv_aufnahmen.shutdown_all()
+        yt_api.PROXY.stop_active_streams()
+
+
+def Plugins(**kwargs):
+    where_ui = [PluginDescriptor.WHERE_PLUGINMENU]
+    try:
+        if mc_store.get_dmc_settings().get("ext_menu", True):
+            where_ui.append(PluginDescriptor.WHERE_EXTENSIONSMENU)
+    except Exception:
+        where_ui.append(PluginDescriptor.WHERE_EXTENSIONSMENU)
+    return [
+        PluginDescriptor(
+            where=PluginDescriptor.WHERE_AUTOSTART,
+            fnc=autostart,
+            needsRestart=False,
+        ),
+        PluginDescriptor(
+            where=PluginDescriptor.WHERE_SESSIONSTART,
+            fnc=sessionstart,
+            needsRestart=False,
+        ),
+        PluginDescriptor(
+            name=mc_store.u8(mc_store.DMC_TITLE),
+            description="DreamMultiMediaCenter · TV, Musik, Social Media & Plugins",
+            where=where_ui,
+            icon="plugin.png",
+            fnc=main,
+        ),
+    ]

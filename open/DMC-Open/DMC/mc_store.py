@@ -1,0 +1,384 @@
+# -*- coding: utf-8 -*-
+"""Speicher für Favoriten, Verlauf, Weiterschauen und Downloads im LineaMediaCenter."""
+from __future__ import unicode_literals
+import hashlib
+import json
+import os
+import re
+import shutil
+import threading
+import time
+
+DATA_DIR = "/data/dmc" if os.path.isdir("/data") else "/etc/enigma2/dmc"
+STATE_FILE = os.path.join(DATA_DIR, "state.json")
+TMP_CACHE_ROOT = "/tmp/dmc_cache"
+LOGO_CACHE = os.path.join(TMP_CACHE_ROOT, "thumbs")
+ALL_TMP_CACHE_DIRS = (
+    os.path.join(TMP_CACHE_ROOT, "thumbs"),
+    os.path.join(TMP_CACHE_ROOT, "yt_thumbs"),
+    os.path.join(TMP_CACHE_ROOT, "iptv_logos"),
+    os.path.join(TMP_CACHE_ROOT, "epg"),
+)
+LEGACY_FLASH_CACHE_DIRS = (
+    "/data/lineaiptv/epg",
+    "/etc/enigma2/lineaiptv/epg",
+    "/data/lineaiptv/logos",
+    "/etc/enigma2/lineaiptv/logos",
+    "/data/dmc/thumbs",
+    "/etc/enigma2/dmc/thumbs",
+    "/data/dmc_yt/thumbs",
+    "/etc/enigma2/dmc_yt/thumbs",
+    "/data/lineamediacenter",
+    "/etc/enigma2/lineamediacenter",
+)
+DMC_VERSION = "2.9"
+DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
+_LOCK = threading.Lock()
+
+
+def u8(val):
+    if val is None:
+        return ""
+    try:
+        if isinstance(val, unicode):
+            return val.encode("utf-8", "replace")
+        return str(val)
+    except NameError:
+        if isinstance(val, bytes):
+            return val.decode("utf-8", "replace")
+        return str(val)
+
+
+def as_bytes(val):
+    if val is None:
+        return b""
+    if isinstance(val, bytes):
+        return val
+    return str(val).encode("utf-8", "replace")
+
+
+def to_unicode(val):
+    if val is None:
+        return ""
+    try:
+        if isinstance(val, bytes):
+            return val.decode("utf-8", "replace")
+    except Exception:
+        pass
+    return val
+
+
+def _ensure_dirs():
+    for d in (DATA_DIR, LOGO_CACHE):
+        if not os.path.isdir(d):
+            try:
+                os.makedirs(d)
+            except Exception:
+                pass
+
+
+def default_rec_dir():
+    for lp in ("/data/lineaiptv/settings.json", "/etc/enigma2/lineaiptv/settings.json"):
+        try:
+            if os.path.isfile(lp):
+                with open(lp, "rb") as f:
+                    cfg = json.loads(f.read().decode("utf-8"))
+                rd = (cfg.get("rec_dir") or "").strip()
+                if rd and os.path.isdir(rd):
+                    return rd
+        except Exception:
+            pass
+    for d in ("/media/hdd/movie", "/media/hdd", "/media/usb/movie", "/media/usb"):
+        if os.path.isdir(d):
+            return d
+    return "/tmp"
+
+
+def _load():
+    _ensure_dirs()
+    if not os.path.isfile(STATE_FILE):
+        return {"fav": [], "recent": [], "resume": {}, "hidden_cats": [], "settings": {}}
+    try:
+        with open(STATE_FILE, "rb") as f:
+            data = json.loads(f.read().decode("utf-8"))
+        if isinstance(data, dict):
+            data.setdefault("fav", [])
+            data.setdefault("recent", [])
+            data.setdefault("resume", {})
+            data.setdefault("hidden_cats", [])
+            data.setdefault("settings", {})
+            return data
+    except Exception:
+        pass
+    return {"fav": [], "recent": [], "resume": {}, "hidden_cats": [], "settings": {}}
+
+
+def _save(data):
+    _ensure_dirs()
+    tmp = STATE_FILE + ".tmp"
+    with _LOCK:
+        with open(tmp, "wb") as f:
+            f.write(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+        if os.path.exists(STATE_FILE):
+            os.remove(STATE_FILE)
+        os.rename(tmp, STATE_FILE)
+
+
+def item_key(item):
+    if not item:
+        return ""
+    portal = item.get("portal") or ""
+    vid = item.get("id") or item.get("url") or item.get("name") or ""
+    raw = "%s|%s" % (portal, vid)
+    return hashlib.md5(as_bytes(raw)).hexdigest()[:16]
+
+
+def favorites():
+    return list(_load().get("fav", []))
+
+
+def is_fav(item):
+    k = item_key(item)
+    return any(item_key(x) == k for x in favorites())
+
+
+def toggle_fav(item):
+    d = _load()
+    favs = d.setdefault("fav", [])
+    k = item_key(item)
+    for i, x in enumerate(favs):
+        if item_key(x) == k:
+            favs.pop(i)
+            _save(d)
+            return False
+    clean = dict(item)
+    clean.pop("_resolver", None)
+    favs.insert(0, clean)
+    _save(d)
+    return True
+
+
+def recent_list():
+    return list(_load().get("recent", []))
+
+
+def remember_recent(item):
+    if not item:
+        return
+    d = _load()
+    rec = d.setdefault("recent", [])
+    k = item_key(item)
+    rec[:] = [x for x in rec if item_key(x) != k]
+    clean = dict(item)
+    clean.pop("_resolver", None)
+    rec.insert(0, clean)
+    if len(rec) > 30:
+        rec[:] = rec[:30]
+    _save(d)
+
+
+def fmt_sec(sec):
+    sec = max(0, int(sec or 0))
+    h = sec // 3600
+    m = (sec % 3600) // 60
+    s = sec % 60
+    if h > 0:
+        return str("%d:%02d:%02d" % (h, m, s))
+    return str("%02d:%02d" % (m, s))
+
+
+def all_resumes():
+    res = _load().get("resume") or {}
+    out = {}
+    for k, row in res.items():
+        if isinstance(row, dict):
+            ps = int(row.get("pos") or 0)
+            ls = int(row.get("len") or 0)
+            if ps >= 15 and not (ls > 90 and (ps >= ls - 45 or ps >= int(ls * 0.95))):
+                out[k] = ps
+    return out
+
+
+def get_resume(item):
+    k = item_key(item)
+    if not k:
+        return 0
+    return all_resumes().get(k, 0)
+
+
+def set_resume(item, pos_s, len_s=0, force=False):
+    if not item or item.get("is_live"):
+        return
+    k = item_key(item)
+    if not k:
+        return
+    ps = int(pos_s or 0)
+    ls = int(len_s or 0)
+    if ls > 90 and (ps >= ls - 45 or ps >= int(ls * 0.95)):
+        clear_resume(item)
+        return
+    if ps < 15:
+        return
+    d = _load()
+    res = d.setdefault("resume", {})
+    old = res.get(k)
+    if (not force) and isinstance(old, dict):
+        if abs(int(old.get("pos") or 0) - ps) < 8:
+            return
+    res[k] = {"pos": ps, "len": ls, "ts": int(time.time())}
+    if len(res) > 800:
+        oldest = sorted(res.items(), key=lambda kv: (kv[1] or {}).get("ts", 0))[:150]
+        for ok, _ in oldest:
+            res.pop(ok, None)
+    _save(d)
+
+
+def clear_resume(item):
+    k = item_key(item)
+    if not k:
+        return
+    d = _load()
+    res = d.get("resume")
+    if isinstance(res, dict) and k in res:
+        res.pop(k, None)
+        _save(d)
+
+
+def safe_filename(name):
+    s = re.sub(r'[\\/:*?"<>|]+', "_", u8(name or "video")).strip(" ._")
+    return s[:90] or "video"
+
+
+def hidden_cats():
+    hc = _load().get("hidden_cats") or []
+    return [to_unicode(x) for x in hc if x]
+
+
+def set_hidden_cats(cat_ids):
+    d = _load()
+    seen = []
+    for x in (cat_ids or []):
+        ux = to_unicode(x).strip()
+        if ux and ux not in seen:
+            seen.append(ux)
+    d["hidden_cats"] = seen
+    _save(d)
+
+
+DEFAULT_DMC_SETTINGS = {
+    "boot_open": False,
+    "ext_menu": True,
+    "start_cat": "cat:tv",
+    "yt_max_h": 1080,
+    "autoupdate_mode": "manual",
+}
+
+
+def get_dmc_settings():
+    out = dict(DEFAULT_DMC_SETTINGS)
+    saved = _load().get("settings")
+    if isinstance(saved, dict):
+        out.update(saved)
+    return out
+
+
+def save_dmc_settings(cfg):
+    d = _load()
+    cur = dict(DEFAULT_DMC_SETTINGS)
+    if isinstance(d.get("settings"), dict):
+        cur.update(d["settings"])
+    if isinstance(cfg, dict):
+        cur.update(cfg)
+    d["settings"] = cur
+    _save(d)
+    return cur
+
+
+def cleanup_legacy_caches():
+    """Entfernt alte EPG-, Logo- und Vorschaubilder-Reste aus dem Flash (/data & /etc/enigma2)."""
+    for ldir in LEGACY_FLASH_CACHE_DIRS:
+        if os.path.exists(ldir):
+            try:
+                shutil.rmtree(ldir, ignore_errors=True)
+            except Exception:
+                pass
+
+
+def prune_tmp_caches(max_img_mb=35):
+    """Hält die Bilder- und EPG-Caches in /tmp/dmc_cache schlank."""
+    now = time.time()
+    epg_dir = os.path.join(TMP_CACHE_ROOT, "epg")
+    if os.path.isdir(epg_dir):
+        try:
+            for fn in os.listdir(epg_dir):
+                fp = os.path.join(epg_dir, fn)
+                if os.path.isfile(fp) and (now - os.path.getmtime(fp)) > 6 * 3600:
+                    try:
+                        os.remove(fp)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    img_files = []
+    total_b = 0
+    for cdir in ALL_TMP_CACHE_DIRS[:3]:
+        if os.path.isdir(cdir):
+            try:
+                for fn in os.listdir(cdir):
+                    fp = os.path.join(cdir, fn)
+                    if os.path.isfile(fp):
+                        sz = os.path.getsize(fp)
+                        mt = os.path.getmtime(fp)
+                        total_b += sz
+                        img_files.append((mt, sz, fp))
+            except Exception:
+                pass
+
+    limit_b = int(max_img_mb * 1024 * 1024)
+    if total_b > limit_b:
+        target_b = int(max_img_mb * 0.7 * 1024 * 1024)
+        img_files.sort(key=lambda x: x[0])
+        for _mt, sz, fp in img_files:
+            if total_b <= target_b:
+                break
+            try:
+                os.remove(fp)
+                total_b -= sz
+            except Exception:
+                pass
+
+
+def thumbs_cache_info():
+    cnt = 0
+    total_b = 0
+    for cdir in ALL_TMP_CACHE_DIRS:
+        if os.path.isdir(cdir):
+            try:
+                for fn in os.listdir(cdir):
+                    fp = os.path.join(cdir, fn)
+                    if os.path.isfile(fp):
+                        cnt += 1
+                        total_b += os.path.getsize(fp)
+            except Exception:
+                pass
+    return cnt, total_b / (1024.0 * 1024.0)
+
+
+def clear_thumbs_cache():
+    cleanup_legacy_caches()
+    removed = 0
+    for cdir in ALL_TMP_CACHE_DIRS:
+        if os.path.isdir(cdir):
+            try:
+                for fn in os.listdir(cdir):
+                    fp = os.path.join(cdir, fn)
+                    if os.path.isfile(fp):
+                        try:
+                            os.remove(fp)
+                            removed += 1
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+    return removed

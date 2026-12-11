@@ -1,0 +1,67 @@
+========================================================================
+   DMC - DreamMultiMediaCenter v2.9 · Open-Edition (OpenATV 7.5 / 8.0 / 8.1)
+   BESCHREIBUNG & BEDIENUNGSANLEITUNG "FUER DUMMIES" (.ipk)
+========================================================================
+
+1. WAS IST DMC (OPEN-EDITION)?
+------------------------------
+DMC (DreamMultiMediaCenter) ist die Alles-in-einem-Medienzentrale fuer
+alle Enigma2-Boxen mit OpenATV 7.5, 8.0 und 8.1 (Python 3 - ARM64, ARM
+und MIPS). Du installierst nur EINE einzige .ipk-Datei:
+
+1) TV:
+   * Mediatheken: ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF & SRF
+   * Filme & Comedy: Kostenlose Spielfilme (Netzkino) & Shows (MySpass)
+   * Regional / Doku: BR, WDR, NDR, SWR, MDR, HR, rbb, SR, DW & funk
+   * Gratis Live-TV (mit Live-EPG Jetzt & Danach):
+     Pluto TV DE (200+ Sender), Samsung TV Plus DE (220+ Sender) & Plex
+   * IPTV (Linea fest eingebaut): Eigene M3U-Listen & Xtream-Server fuer
+     Live-TV, Filme (VOD) & Serien inkl. EPG, RAM-Puffer, ExtePlayer3/
+     GStreamer, Aufnahmen & Timer
+
+2) MUSIK (mit Hamburger-Hafen-Hintergrundbild statt Schwarzbild):
+   * Radio.de komplett wie auf der Webseite: Suche, Top 100, Podcasts,
+     Live Sport (1./2./3. Bundesliga & Fanradios), Regionen (16 Bundes-
+     laender), 170+ Musikrichtungen, 50+ Themen & Radio von A-Z
+   * ARD Audiothek (Hoerspiele, Krimis, Dokus) & Radio-Browser
+
+3) SOCIAL MEDIA:
+   * YouTube (1080p Full-HD): Suche, Rubriken, MP4-Download auf HDD +
+     Konto-Anmeldung fuer eigene Abos per Handy-Code ganz ohne PC!
+   * Twitch (1080p60 Live): Suche, Top Deutsch, Top Weltweit & Top-25-
+     Spiele (direkt live ohne 30-Sekunden-Werbeblock)
+
+4) PLUGINS:
+   * Movieplayer (Festplatte): Spielt deine Filme aus /media/hdd/movie/
+     ab - mit Weiterschauen, Cover- & Beschreibungs-Download & Papierkorb
+   * E2iPlayer: Startet einen installierten E2iPlayer direkt aus DMC
+     (fehlt er: Hinweis zur Feed-Installation)
+
+
+2. INSTALLATION UNTER OPENATV (7.5 / 8.0 / 8.1)
+-----------------------------------------------
+1. Die .ipk-Datei per FTP (FileZilla / WinSCP) nach  /tmp  kopieren.
+2. Per Telnet/SSH (PuTTY, Benutzer: root) ausfuehren:
+
+   opkg update
+   opkg install --force-reinstall /tmp/*.ipk
+   init 4 && sleep 2 && init 3
+
+3. Am TV oeffnen:  MENUE -> Erweiterungen -> DMC - DreamMultiMediaCenter v2.9
+   (oder direkt ueber die BLAU-Taste).
+4. Updates ab sofort direkt am TV ueber MENUE -> Autoupdate (Ja/Nein/Manuell)!
+
+
+3. WICHTIGSTE TASTEN
+--------------------
+* OK            = Ordner oeffnen / Stream starten
+* MENUE         = Alle DMC-Einstellungen + 1-Klick GitHub-Online-Update
+* INFO (links)  = Hauptkategorien & Unterbereiche ein-/ausblenden
+* INFO (Mitte)  = Detail- & Live-EPG-Fenster (im Movieplayer: Film-Tools!)
+* GELB          = Suche   |   GRUEN = MP4-Download auf Festplatte
+* BLAU          = Favorit (*) bzw. im Movieplayer "Gesehen"-Haken
+* ROT / EXIT    = Zurueck bzw. DMC beenden
+
+* Flash-schonend: Alle EPG-Daten (Gzip-komprimiert) & Vorschaubilder
+  liegen komplett in /tmp (RAM) und muellen den Flash-Speicher nicht zu!
+========================================================================

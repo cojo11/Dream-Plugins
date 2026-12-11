@@ -1,0 +1,5 @@
+{
+  "version": "2.9",
+  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_2.9_all.ipk",
+  "changelog": "• Open-Edition (.ipk) für OpenATV 7.5, 8.0 & 8.1 (Python 3)\n• E2iPlayer-Schnellstart unter Plugins integriert\n• Kompletter EPG- & Bilder-Cache Gzip-komprimiert in /tmp"
+}
