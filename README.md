@@ -1,5 +1,3 @@
-# GPT-Plugin
+# DMC - DreamMultiMediaCenter
 
-Dieses Plugin wurde aus den Sourcen von @Gutemines gordon.sh und dumbo.sh gemacht.
-Es ist NUR für die Dreamoxen One / Two mit GPT !!!!
-danke für die grosse unterstützung von Sven H ( Dreamy)
+Standalone Plugin für die Dreambox mit 2.5 / 2.6 für IPTV,Movieplaer,Radio und Streams
