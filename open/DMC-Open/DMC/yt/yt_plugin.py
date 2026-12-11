@@ -390,6 +390,17 @@ class DMCYTPlayerScreen(
                 err = None
             except Exception as e:
                 hls_u, err = "", str(e)
+                if not self._closing and self._stream_info.get("mode") in ("hls_mux", "hls") and not self.item.get("is_live"):
+                    try:
+                        from .. import mc_store
+                        max_h = int(mc_store.get_dmc_settings().get("yt_max_h") or 1080)
+                        alt = yt_api.resolve_stream(self.item, max_h=max_h, skip_visionos=True)
+                        if alt and alt.get("token"):
+                            self._stream_info = alt
+                            hls_u = yt_api.PROXY.prepare_hls(alt["token"], ss=self._base_ss)
+                            err = None
+                    except Exception:
+                        pass
 
             def apply():
                 if self._closing or self.instance is None or my_seq != self._play_seq:
@@ -404,6 +415,7 @@ class DMCYTPlayerScreen(
                     ref = eServiceReference(sid, 0, yt_store.u8(hls_u))
                     ref.setName(yt_store.u8(self.item.get("name") or "YouTube"))
                     self.session.nav.playService(ref)
+                    self["ch_res"].setText("YT %s" % yt_store.u8(self._stream_info.get("quality") or "HD"))
                 except Exception as e:
                     self["epg_now_title"].setText("Player-Fehler: %s" % e)
                 self._update_progress()

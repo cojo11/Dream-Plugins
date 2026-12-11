@@ -1744,6 +1744,8 @@ class DMCTextInfoScreen(Screen):
         elif tab == "changelog":
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
+                "VERSION 3.3\n"
+                "• YouTube-Turbostart & Live-Fix: Halbierte HLS-Startzeit bei langen 1080p60-Videos, automatischer Direkt-Fallback ohne Puffer-Abbruch sowie sauberer 1080p/AAC-Einzelstream bei YouTube-Livestreams\n\n"
                 "VERSION 3.2\n"
                 "• Bluetooth-Fernbedienung & Play/Pause-Fix: Volle Unterstützung für die neue Dreambox Bluetooth-LE-Fernbedienung (KEY_PLAY / KEY_PLAYPAUSE / Spultasten) in Movieplayer, Mediatheken, YouTube & IPTV unter OpenATV und DreamOS\n\n"
                 "VERSION 3.1\n"

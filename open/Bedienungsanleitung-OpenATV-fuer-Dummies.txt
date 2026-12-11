@@ -1,4 +1,4 @@
-DMC – DreamMultiMediaCenter v3.2 · Open-Edition (OpenATV 7.5, 8.0 & 8.1)
+DMC – DreamMultiMediaCenter v3.3 · Open-Edition (OpenATV 7.5, 8.0 & 8.1)
 Komplettbeschreibung & Bedienungsanleitung „für Dummies“ (.ipk)
 
 
@@ -40,7 +40,7 @@ opkg update
 opkg install --force-reinstall /tmp/*.ipk
 init 4 && sleep 2 && init 3
 
-3. Danach am TV öffnen über: MENÜ -> Erweiterungen -> DMC - DreamMultiMediaCenter v3.2 (oder direkt über die BLAU-Taste).
+3. Danach am TV öffnen über: MENÜ -> Erweiterungen -> DMC - DreamMultiMediaCenter v3.3 (oder direkt über die BLAU-Taste).
 4. Künftige Updates der Open-Edition bequem direkt am TV über MENÜ -> Online-Update / Autoupdate (Ja / Nein / Manuell) ausführen!
 
 

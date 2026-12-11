@@ -1472,38 +1472,56 @@ class YTLocalProxy(object):
         if mode == "hls":
             cmd = [
                 FFMPEG_BIN, "-nostdin", "-y", "-v", "error",
+                "-fflags", "+genpts",
+                "-probesize", "300000", "-analyzeduration", "500000",
                 "-user_agent", ua,
                 "-i", info["hls_url"],
                 "-c", "copy", "-f", "hls",
-                "-hls_time", "4", "-hls_list_size", "8", "-hls_flags", "delete_segments",
+                "-hls_time", "2", "-hls_list_size", "8", "-hls_flags", "delete_segments",
                 "-hls_segment_filename", seg_pat, m3u8_p,
             ]
         elif mode == "hls_mux":
-            cmd = [FFMPEG_BIN, "-nostdin", "-y", "-v", "error", "-user_agent", ua]
+            cmd = [
+                FFMPEG_BIN, "-nostdin", "-y", "-v", "error",
+                "-fflags", "+genpts",
+                "-probesize", "300000", "-analyzeduration", "500000",
+                "-user_agent", ua,
+            ]
             if ss > 0:
                 cmd += ["-ss", str(int(ss))]
-            cmd += ["-i", info["v_url"], "-user_agent", ua]
+            cmd += [
+                "-i", info["v_url"],
+                "-probesize", "131072", "-analyzeduration", "300000",
+                "-user_agent", ua,
+            ]
             if ss > 0:
                 cmd += ["-ss", str(int(ss))]
             cmd += [
                 "-i", info["a_url"], "-map", "0:v:0", "-map", "1:a:0",
                 "-c", "copy", "-f", "hls",
-                "-hls_time", "4", "-hls_list_size", "8" if is_live else "24", "-hls_flags", "delete_segments",
+                "-hls_time", "2", "-hls_list_size", "8" if is_live else "24", "-hls_flags", "delete_segments",
                 "-hls_segment_filename", seg_pat, m3u8_p,
             ]
         else:
             v_local = "http://127.0.0.1:%d/raw/v/%s" % (self._port, tok)
             a_local = "http://127.0.0.1:%d/raw/a/%s" % (self._port, tok)
-            cmd = [FFMPEG_BIN, "-nostdin", "-y", "-v", "error"]
+            cmd = [
+                FFMPEG_BIN, "-nostdin", "-y", "-v", "error",
+                "-fflags", "+genpts",
+                "-probesize", "300000", "-analyzeduration", "500000",
+            ]
             if ss > 0:
                 cmd += ["-ss", str(int(ss))]
-            cmd += ["-i", v_local]
+            cmd += [
+                "-i", v_local,
+                "-probesize", "131072", "-analyzeduration", "300000",
+            ]
             if ss > 0:
                 cmd += ["-ss", str(int(ss))]
             cmd += [
                 "-i", a_local, "-map", "0:v:0", "-map", "1:a:0",
                 "-c", "copy", "-f", "hls",
-                "-hls_time", "3", "-hls_list_size", "24", "-hls_flags", "delete_segments",
+                "-hls_time", "2", "-hls_list_size", "24", "-hls_flags", "delete_segments",
                 "-hls_segment_filename", seg_pat, m3u8_p,
             ]
 
@@ -1550,18 +1568,23 @@ class YTLocalProxy(object):
             mt.daemon = True
             mt.start()
 
-        # Warte maximal 12s bis mindestens 2 Segmente + index.m3u8 fertig sind
-        deadline = time.time() + 12.0
+        # Warte maximal 25s bis erstes komplettes Segment in index.m3u8 eingetragen ist
+        deadline = time.time() + 25.0
+        ready_ok = False
         while time.time() < deadline and not sess["stop"]:
-            has_m3u = os.path.isfile(m3u8_p) and os.path.getsize(m3u8_p) > 20
-            has_segs = self._hls_max_seg(hdir) >= 1
-            if has_m3u and (has_segs or proc.poll() is not None):
-                break
-            if proc.poll() is not None and not has_m3u:
+            if os.path.isfile(m3u8_p) and os.path.getsize(m3u8_p) > 25:
+                try:
+                    if b".ts" in open(m3u8_p, "rb").read():
+                        ready_ok = True
+                        break
+                except Exception:
+                    pass
+            if proc.poll() is not None:
                 break
             time.sleep(0.08)
 
-        if not os.path.isfile(m3u8_p):
+        if not ready_ok:
+            self.stop_active_streams()
             raise RuntimeError("HLS-Puffer konnte nicht gestartet werden")
         return "http://127.0.0.1:%d/hls/%s/index.m3u8" % (self._port, sid)
 
@@ -1628,40 +1651,45 @@ def _fill_video_meta(item, vd):
     return dur_s
 
 
-def resolve_stream(item, max_h=1080):
+def resolve_stream(item, max_h=1080, skip_visionos=False):
     vid = item.get("videoId") or item.get("id") or ""
     if not vid:
         raise ValueError("Keine Video-ID")
 
     # 1. Primär VISIONOS HLS (kein 1-MB-403-Abbruch, kein PO-Token, mit Original-Tonspur)
-    try:
-        vdata = _fetch_visionos_player(vid)
-        vps = vdata.get("playabilityStatus") or {}
-        vsd = vdata.get("streamingData") or {}
-        vvd = vdata.get("videoDetails") or {}
-        vhls = vsd.get("hlsManifestUrl") or ""
-        if vps.get("status") == "OK" and vhls:
-            vis_live = bool(vvd.get("isLiveContent") or item.get("is_live"))
-            dur_s = _fill_video_meta(item, vvd)
-            if vis_live:
-                tok, port = PROXY.register({"mode": "hls", "hls_url": vhls, "ua": VOS_UA, "is_live": True})
-                return {"mode": "hls", "token": tok, "port": port, "quality": "LIVE", "duration_s": 0, "is_live": True}
-            v_u, a_u, vh = _parse_hls_master(vhls, VOS_UA, max_h=max_h)
-            if v_u and a_u:
-                tok, port = PROXY.register({"mode": "hls_mux", "v_url": v_u, "a_url": a_u, "ua": VOS_UA, "is_live": False})
-                return {
-                    "mode": "hls_mux",
-                    "token": tok,
-                    "port": port,
-                    "quality": "%dp" % vh if vh else "HLS",
-                    "duration_s": dur_s,
-                    "is_live": False,
-                }
-            if v_u:
-                tok, port = PROXY.register({"mode": "hls", "hls_url": v_u, "ua": VOS_UA, "is_live": False})
-                return {"mode": "hls", "token": tok, "port": port, "quality": "%dp" % vh if vh else "HLS", "duration_s": dur_s, "is_live": False}
-    except Exception:
-        pass
+    if not skip_visionos:
+        try:
+            vdata = _fetch_visionos_player(vid)
+            vps = vdata.get("playabilityStatus") or {}
+            vsd = vdata.get("streamingData") or {}
+            vvd = vdata.get("videoDetails") or {}
+            vhls = vsd.get("hlsManifestUrl") or ""
+            if vps.get("status") == "OK" and vhls:
+                vis_live = bool(vvd.get("isLiveContent") or item.get("is_live"))
+                dur_s = _fill_video_meta(item, vvd)
+                v_u, a_u, vh = _parse_hls_master(vhls, VOS_UA, max_h=max_h)
+                if v_u and a_u:
+                    tok, port = PROXY.register({"mode": "hls_mux", "v_url": v_u, "a_url": a_u, "ua": VOS_UA, "is_live": vis_live})
+                    return {
+                        "mode": "hls_mux",
+                        "token": tok,
+                        "port": port,
+                        "quality": ("LIVE %dp" % vh if vh else "LIVE") if vis_live else ("%dp" % vh if vh else "HLS"),
+                        "duration_s": 0 if vis_live else dur_s,
+                        "is_live": vis_live,
+                    }
+                if v_u or vis_live:
+                    tok, port = PROXY.register({"mode": "hls", "hls_url": v_u or vhls, "ua": VOS_UA, "is_live": vis_live})
+                    return {
+                        "mode": "hls",
+                        "token": tok,
+                        "port": port,
+                        "quality": "LIVE" if vis_live else ("%dp" % vh if vh else "HLS"),
+                        "duration_s": 0 if vis_live else dur_s,
+                        "is_live": vis_live,
+                    }
+        except Exception:
+            pass
 
     # 2. Fallback: IOS / ANDROID (z.B. für "Speziell für Kinder"-Videos oder Live-Streams)
     data = _fetch_player(vid, IOS_CTX, IOS_UA)

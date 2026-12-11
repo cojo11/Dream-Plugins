@@ -1,5 +1,5 @@
 {
-  "version": "3.2",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.2_all.deb",
-  "changelog": "• Bluetooth-Fernbedienung & Play/Pause-Fix: Volle Unterstützung für die neue Dreambox Bluetooth-LE-Fernbedienung (KEY_PLAY / KEY_PLAYPAUSE / Spultasten) in Movieplayer, Mediatheken, YouTube & IPTV\n• Smart-Auto-Player (2-Stufen-Autoerkennung + Auto-Fallback + GELB-Direktwechsel) & 30 Videoformate im Movieplayer inkl. 4K-HEVC/AAC-IPTV-.ts & Sat-DVB-.ts"
+  "version": "3.3",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.3_all.deb",
+  "changelog": "• YouTube-Turbostart & Live-Fix: Halbierte Startzeit bei langen 1080p60-Videos, sofortiger Segment-Start, automatischer Direkt-Fallback & sauberer 1080p/AAC-Einzelstream bei YouTube-Livestreams\n• Bluetooth-LE- & IR-Fernbedienungen: Volle Play/Pause- & Spultasten-Unterstützung für alle Fernbedienungen gleichzeitig"
 }
