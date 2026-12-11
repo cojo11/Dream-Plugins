@@ -353,6 +353,72 @@ def build_player_skin():
     )
 
 
+def build_text_info_skin():
+    w, h = desktop_wh()
+    pad_x = sx(120)
+    pad_y = sy(64)
+    bw = w - 2 * pad_x
+    bh = h - 2 * pad_y
+    top_h = sy(58)
+    sub_h = sy(46)
+    foot_h = sy(54)
+    body_y = top_h + sub_h + sy(14)
+    body_h = bh - body_y - foot_h - sy(14)
+    foot_y = bh - foot_h
+    bar_off = foot_y + sy(14)
+    bar_h = foot_h - sy(28)
+    return """
+    <screen name="DMCTextInfoScreen" position="%d,%d" size="%d,%d" flags="wfNoBorder" backgroundColor="#000E1215">
+        <eLabel position="0,0" size="%d,%d" backgroundColor="#0013191C" zPosition="-2" />
+        <eLabel position="0,0" size="%d,%d" backgroundColor="#0028343B" zPosition="-1" />
+        <eLabel position="0,%d" size="%d,2" backgroundColor="#004D79A8" zPosition="0" />
+        <widget name="title" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00E5B243" backgroundColor="#0028343B" valign="center" transparent="1" />
+
+        <eLabel position="0,%d" size="%d,%d" backgroundColor="#0011161A" zPosition="-1" />
+        <eLabel position="%d,%d" size="%d,1" backgroundColor="#0041535C" zPosition="0" />
+        <widget name="sub_left" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#003B9EFF" backgroundColor="#0011161A" valign="center" transparent="1" />
+        <widget name="sub_right" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00E5B243" backgroundColor="#0011161A" halign="right" valign="center" transparent="1" />
+
+        <widget name="body" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00EDEFF2" backgroundColor="#0013191C" transparent="1" />
+
+        <eLabel position="0,%d" size="%d,2" backgroundColor="#0041535C" zPosition="0" />
+        <eLabel position="0,%d" size="%d,%d" backgroundColor="#0028343B" zPosition="-1" />
+        <eLabel position="%d,%d" size="%d,%d" backgroundColor="#00CC3333" zPosition="1" />
+        <widget name="key_red" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00FFFFFF" backgroundColor="#0028343B" halign="left" valign="center" transparent="1" />
+        <eLabel position="%d,%d" size="%d,%d" backgroundColor="#00669900" zPosition="1" />
+        <widget name="key_green" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00FFFFFF" backgroundColor="#0028343B" halign="left" valign="center" transparent="1" />
+        <eLabel position="%d,%d" size="%d,%d" backgroundColor="#00E5B243" zPosition="1" />
+        <widget name="key_yellow" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00FFFFFF" backgroundColor="#0028343B" halign="left" valign="center" transparent="1" />
+        <eLabel position="%d,%d" size="%d,%d" backgroundColor="#003B9EFF" zPosition="1" />
+        <widget name="key_blue" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00FFFFFF" backgroundColor="#0028343B" halign="left" valign="center" transparent="1" />
+        <widget name="hint" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00A6B2BA" backgroundColor="#0028343B" halign="right" valign="center" transparent="1" />
+    </screen>
+    """ % (
+        pad_x, pad_y, bw, bh,
+        bw, bh, bw, top_h, top_h, bw,
+        sx(28), sy(6), bw - sx(56), sy(46), sf(28),
+
+        top_h + sy(2), bw, sub_h,
+        sx(24), top_h + sub_h + sy(2), bw - sx(48),
+        sx(28), top_h + sy(5), sx(560), sy(36), sf(22),
+        sx(600), top_h + sy(5), bw - sx(628), sy(36), sf(22),
+
+        sx(28), body_y, bw - sx(56), body_h, sf(23),
+
+        foot_y - sy(2), bw,
+        foot_y, bw, foot_h,
+        sx(24), bar_off, sx(6), bar_h,
+        sx(38), foot_y + sy(6), sx(175), foot_h - sy(12), sf(21),
+        sx(224), bar_off, sx(6), bar_h,
+        sx(238), foot_y + sy(6), sx(195), foot_h - sy(12), sf(21),
+        sx(444), bar_off, sx(6), bar_h,
+        sx(458), foot_y + sy(6), sx(175), foot_h - sy(12), sf(21),
+        sx(644), bar_off, sx(6), bar_h,
+        sx(658), foot_y + sy(6), sx(165), foot_h - sy(12), sf(21),
+        sx(830), foot_y + sy(6), bw - sx(858), foot_h - sy(12), sf(19),
+    )
+
+
 def make_row_entry(obj, text, width, height, is_header=False, active=False, focused=False):
     txt = mc_store.u8(text)
     if is_header:

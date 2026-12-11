@@ -1,5 +1,5 @@
 {
   "version": "3.0",
   "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_3.0_all.ipk",
-  "changelog": "• Open-Edition v3.0 (.ipk) für OpenATV 7.5, 8.0 & 8.1 (Python 3)\n• YouTube, Twitch & Pluto MPEG-TS-Stream-Engine + automatische H.264/HEVC-Erkennung (5002 ExtePlayer3 / 5001 GstPlayer)\n• MySpass komplett (167+ Shows A–Z, Staffeln & Suche), Radio-Hintergrund & automatischer Movieplayer-Rücksprung"
+  "changelog": "• Neu in Einstellungen: Hilfe & Tasten, Changelog & Über DMC (Ersteller: cojo_jr · Support: boxpirates.to)\n• YouTube/Twitch/Pluto MPEG-TS-Stream-Engine + automatische H.264/HEVC-Erkennung (5002 ExtePlayer3 / 5001 GstPlayer)\n• MySpass komplett (167+ Shows A–Z, Staffeln & Suche), Radio-Hintergrund & sofortiger Movieplayer-Rücksprung"
 }

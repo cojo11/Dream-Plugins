@@ -1369,6 +1369,10 @@ class DMCSettingsScreen(Screen):
             {"label": "Untertitel standardmäßig aktiv   ·   %s" % ("Ja" if ist.get("subtitles") else "Nein"), "act": "subs"},
             {"label": "Im IPTV letzten Live-Sender sofort starten   ·   %s" % ("Ja" if ist.get("autostart") else "Nein"), "act": "iptv_autostart"},
             {"label": "Sprache (IPTV-Menüs)   ·   %s" % lang_disp, "act": "lang"},
+            {"label": "── HILFE, CHANGELOG & ÜBER DMC ──", "is_header": True},
+            {"label": "▸ Hilfe & Tastenbelegung anzeigen …", "act": "info_help"},
+            {"label": "▸ Changelog / Neuerungen (v%s) …" % mc_store.u8(mc_store.DMC_VERSION), "act": "info_changelog"},
+            {"label": "▸ Über DMC (About)   ·   Ersteller: cojo_jr  |  Support: boxpirates.to", "act": "info_about"},
         ])
         if 0 <= keep < len(rows) and rows[keep].get("is_header"):
             keep = min(len(rows) - 1, keep + 1)
@@ -1551,6 +1555,133 @@ class DMCSettingsScreen(Screen):
             rem = mc_store.clear_thumbs_cache()
             self._render(keep=idx)
             self.session.open(MessageBox, "Temporärer Cache in /tmp geleert (%d Dateien entfernt)." % rem, MessageBox.TYPE_INFO, timeout=2)
+        elif act == "info_help":
+            self.session.open(DMCTextInfoScreen, start_tab="help", edition="dreamos")
+        elif act == "info_changelog":
+            self.session.open(DMCTextInfoScreen, start_tab="changelog", edition="dreamos")
+        elif act == "info_about":
+            self.session.open(DMCTextInfoScreen, start_tab="about", edition="dreamos")
+
+
+# ================================================================ Hilfe / Changelog / Über DMC (About)
+class DMCTextInfoScreen(Screen):
+    def __init__(self, session, start_tab="about", edition="dreamos"):
+        self.skin = mc_skin.build_text_info_skin()
+        Screen.__init__(self, session)
+        self._tab = start_tab or "about"
+        self._edition = edition
+
+        self["title"] = Label("")
+        self["sub_left"] = Label("Ersteller: cojo_jr")
+        self["sub_right"] = Label("Offizieller Support: www.boxpirates.to")
+        self["body"] = ScrollLabel("")
+        self["key_red"] = Label("Über DMC")
+        self["key_green"] = Label("Hilfe & Tasten")
+        self["key_yellow"] = Label("Changelog")
+        self["key_blue"] = Label("Schließen")
+        self["hint"] = Label("Hoch / Runter / CH+ / CH- = Blättern   ·   OK / EXIT = Zurück")
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions"],
+            {
+                "ok": self.close,
+                "cancel": self.close,
+                "blue": self.close,
+                "red": lambda: self._set_tab("about"),
+                "green": lambda: self._set_tab("help"),
+                "yellow": lambda: self._set_tab("changelog"),
+                "up": self["body"].pageUp,
+                "down": self["body"].pageDown,
+                "left": self["body"].pageUp,
+                "right": self["body"].pageDown,
+                "nextBouquet": self["body"].pageUp,
+                "prevBouquet": self["body"].pageDown,
+            },
+            -1,
+        )
+        self.onLayoutFinish.append(lambda: self._set_tab(self._tab))
+
+    def _set_tab(self, tab):
+        self._tab = tab
+        ver = mc_store.u8(mc_store.DMC_VERSION)
+        ed_lbl = "Open-Edition (OpenATV 7.5 / 8.0 / 8.1 · .ipk)" if self._edition == "open" else "DreamOS-Edition (OE 2.5 & OE 2.6 · .deb)"
+        ext_plug = "E2iPlayer" if self._edition == "open" else "MediaPortal"
+
+        if tab == "help":
+            self["title"].setText("DMC v%s · Hilfe & Tastenbelegung" % ver)
+            txt = (
+                "GRUNDPRINZIP (3 SPALTEN)\n"
+                "• Links: Hauptkategorien (TV, Musik, Social Media, Plugins, Favoriten & Zuletzt gesehen)\n"
+                "• Mitte: Bereiche, Sender, Rubriken, Ordner & Streams\n"
+                "• Rechts: Poster / Senderlogo + Beschreibung & Live-EPG\n"
+                "Mit Rechts (>) oder OK in die Mitte wechseln, mit Links (<) zurück auf die Kategorien.\n\n"
+                "HAUPTÜBERSICHT\n"
+                "• OK: Ordner öffnen oder Stream / Film / Radio starten\n"
+                "• MENÜ: Komplettes Einstellungsmenü (Autoupdate, Autostart, Kategorien, IPTV, Cache, Hilfe, About)\n"
+                "• INFO (links auf Kategorien): Hauptkategorien & einzelne Unterbereiche ein-/ausblenden\n"
+                "• INFO (Mitte auf Eintrag): Großes Detail- & EPG-Fenster (bzw. Film-Verwaltung im Movieplayer)\n"
+                "• GELB: Globale Suche über alle Mediatheken & Netzkino\n"
+                "• GRÜN: MP4-Download nach /media/hdd/movie/ (sofern verfügbar)\n"
+                "• BLAU: Favorit (*) speichern / entfernen (im Movieplayer: Gesehen markieren)\n"
+                "• CH+ / CH-: Seitenweise blättern   |   ROT / EXIT: Zurück / Beenden\n\n"
+                "MOVIEPLAYER (PLUGINS -> MOVIEPLAYER)\n"
+                "• OK: Film starten (mit automatischer Weiterschauen-Abfrage)\n"
+                "• INFO oder MENÜ: Cover & Beschreibung laden, Papierkorb, Löschen, Ordner wechseln\n"
+                "• Privatsphäre-Schutz: Beim Beenden eines Films aus einem anderen Ordner springt DMC sofort automatisch nach /media/hdd/movie zurück!\n\n"
+                "IM VIDEO- & LIVE-PLAYER\n"
+                "• OK: Infobar ein-/ausblenden (Live-EPG Jetzt/Danach, Restlaufzeit, Fortschritt)\n"
+                "• PLAY / PAUSE: Pause   |   1 / 3: -/+15 Sek. (YT: 10s)   |   4 / 6: -/+1 Min.   |   7 / 9: -/+5 Min.\n"
+                "• AUDIO: Tonspur wählen   |   GRÜN / SUBTITLE: Untertitel   |   EXIT / STOP: Beenden\n\n"
+                "YOUTUBE HANDY-LOGIN (SOCIAL MEDIA -> YOUTUBE)\n"
+                "• „Meine Abos & Konto“ -> „Mit Handy anmelden“, am Smartphone google.com/device öffnen und den TV-Code eingeben.\n\n"
+                "IPTV-BEREICH (TV -> IPTV)\n"
+                "• ROT: Server & M3U-Listen   |   GELB: Suche   |   BLAU: Favorit   |   REC: Aufnahme   |   TIMER: Timer-Manager"
+            )
+        elif tab == "changelog":
+            self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
+            txt = (
+                "VERSION 3.0\n"
+                "• Neu unter Einstellungen: Hilfe & Tastenbelegung, Changelog sowie „Über DMC (About)“ (cojo_jr / Support exklusiv auf boxpirates.to)\n"
+                "• MySpass komplett über neue API: Über 167 Shows von A–Z, alle Staffeln, ganze Folgen, Clips, Startseiten-Rubriken & Suche\n"
+                "• Movieplayer-Privatsphäre: Sofortiger automatischer Rücksprung nach /media/hdd/movie nach dem Beenden von Filmen aus anderen Ordnern\n"
+                "• Open-Edition (.ipk für OpenATV 7.5, 8.0 & 8.1): E2iPlayer-Integration, YouTube/Twitch/Pluto MPEG-TS-Stream-Engine, automatische H.264/HEVC-Erkennung (ExtePlayer3 5002 & GstPlayer 5001) & Fullscreen-Radio-Hintergrund\n\n"
+                "VERSION 2.9 / 2.8\n"
+                "• 0 MB Flash-Speicherverbrauch: Kompletter EPG-Cache (Gzip-komprimiert) & alle Vorschaubilder/Senderlogos liegen komplett in /tmp (RAM)\n"
+                "• Automatische Bereinigung alter Cache-Reste beim Update\n"
+                "• Autostart von DMC und LineaIPTV-Einzelplugin sauber getrennt\n\n"
+                "VERSION 2.7\n"
+                "• 1-Klick Online-Updater direkt über GitHub integriert\n"
+                "• Autoupdate-Einstellung: Ja (automatisch) / Nein (aus) / Manuell (auf Rückfrage)\n"
+                "• Versionsnummer direkt in der Kopfzeile & Plugin-Übersicht\n\n"
+                "VERSION 2.6\n"
+                "• Alles in 1 Komplettpaket mit 4 Hauptkategorien (TV / Musik / Social Media / Plugins)\n"
+                "• Zentrales Einstellungsmenü auf der MENÜ-Taste inkl. Enigma2-Autostart\n"
+                "• Gratis Live-TV inkl. Live-EPG: Pluto TV DE, Samsung TV Plus DE & Plex\n"
+                "• Twitch (1080p60 werbefrei) & Radio.de komplett wie auf der Webseite + 1080p Radio-Hintergrundbild „Hamburger Hafen“"
+            )
+        else:
+            self["title"].setText("Über %s" % mc_store.u8(mc_store.DMC_TITLE))
+            txt = (
+                "DMC – DreamMultiMediaCenter v%s\n"
+                "Edition: %s\n"
+                "────────────────────────────────────────────────────────────\n"
+                "Ersteller / Entwickler:   cojo_jr\n"
+                "Heimatboard & Support:    https://www.boxpirates.to\n"
+                "────────────────────────────────────────────────────────────\n\n"
+                "WICHTIGER SUPPORT-HINWEIS:\n"
+                "Offiziellen Support, Updates, Hilfe, Fehlermeldungen und Diskussionen zu DMC gibt es AUSSCHLIESSLICH im BoxPirates-Board unter:\n\n"
+                "    »  https://www.boxpirates.to  «\n\n"
+                "In anderen Foren oder Boards wird kein Support geleistet!\n\n"
+                "────────────────────────────────────────────────────────────\n"
+                "ENTHALTENE MODULE IN EINEM KOMPLETTPAKET:\n"
+                "• TV: Mediatheken (ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF, SRF, Regionale, DW, funk), Netzkino, MySpass (167+ Shows), Gratis Live-TV mit EPG (Pluto TV, Samsung TV Plus, Plex) & fest integriertes LineaIPTV\n"
+                "• Musik: Radio.de komplett (Top 100, Podcasts, Live-Bundesliga, Regionen, Genres, A–Z), ARD Audiothek & Webradio mit eigenem Hamburger-Hafen-Hintergrund\n"
+                "• Social Media: YouTube (bis 1080p Full-HD, MP4-Download & Handy-Login) & Twitch (1080p60 Live)\n"
+                "• Plugins: Eigener HDD-Movieplayer (inkl. Cover-Download, Papierkorb & Ordner-Rücksprung) + %s-Schnellstart\n"
+                "• Speicherfreundlich: 0 MB Flash-Verbrauch durch komprimierten RAM-Cache in /tmp"
+            ) % (ver, ed_lbl, ext_plug)
+
+        self["body"].setText(mc_store.u8(txt))
 
 
 # ================================================================ Hauptscreen

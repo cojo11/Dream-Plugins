@@ -62,6 +62,7 @@ A) Hauptübersicht (TV, Musik, Social Media, Plugins)
 • Links / Rechts (< / >): Zwischen Kategorien (links) und Inhalt (Mitte) wechseln
 • OK: Bereich / Ordner öffnen oder Sendung / Live-TV / Radio / Podcast abspielen
 • MENÜ: Komplettes DMC-Einstellungsmenü öffnen:
+  - Hilfe & Tastenbelegung, Changelog & Über DMC (Ersteller: cojo_jr · Support exklusiv auf boxpirates.to)
   - Autoupdate (Ja = automatisch / Nein = aus / Manuell = auf Rückfrage) + 1-Klick Online-Update-Prüfung über GitHub
   - DMC direkt beim Enigma2-Start automatisch öffnen (Ja / Nein)
   - Start-Kategorie beim Öffnen frei wählen
@@ -123,3 +124,5 @@ E) IPTV-Bereich (TV -> IPTV)
 • Flash-Speicher-schonend (perfekt auch für DM900 / DM920): Sämtliche EPG-Caches (komprimiert) und Vorschaubilder/Senderlogos liegen komplett in /tmp (RAM) statt im Flash-Speicher.
 • DRM-Schutz-Erkennung: Einzelne wenige Samsung-TV-Plus-Sender sind vom Anbieter Widevine-DRM-verschlüsselt. DMC erkennt sie automatisch vorab und zeigt einen Hinweis, statt dass die Box abstürzt.
 • Updatesicher: Alle Einstellungen, Favoriten, IPTV-Server und deine YouTube-Anmeldung bleiben bei Updates komplett erhalten.
+
+• Ersteller & Support: Entwickelt von cojo_jr – offizieller Support ausschließlich auf https://www.boxpirates.to

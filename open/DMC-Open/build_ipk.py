@@ -121,7 +121,7 @@ def main():
         "Architecture: all\n"
         "Section: multimedia\n"
         "Priority: optional\n"
-        "Maintainer: DMC Studio <root@localhost>\n"
+        "Maintainer: cojo_jr (boxpirates.to)\n"
         "License: GPL-3.0-only\n"
         "Homepage: https://github.com/cojo11/Dream-Plugins\n"
         "Depends: enigma2, python3-core, ffmpeg\n"

@@ -51,6 +51,7 @@ A) Hauptübersicht (TV, Musik, Social Media, Plugins)
 • Links / Rechts (< / >): Zwischen Kategorien (links) und Inhalt (Mitte) wechseln
 • OK: Bereich / Ordner öffnen oder Sendung / Live-TV / Radio / Podcast abspielen
 • MENÜ: Komplettes DMC-Einstellungsmenü öffnen:
+  - Hilfe & Tastenbelegung, Changelog & Über DMC (Ersteller: cojo_jr · Support exklusiv auf boxpirates.to)
   - Autoupdate (Ja = automatisch / Nein = aus / Manuell = auf Rückfrage) + 1-Klick Online-Update-Prüfung über GitHub
   - DMC direkt beim Enigma2-Start automatisch öffnen (Ja / Nein)
   - Start-Kategorie beim Öffnen & Anzeige im Erweiterungsmenü (BLAU-Taste)
@@ -87,3 +88,5 @@ E) IPTV-Bereich (TV -> IPTV)
 
 • 0 MB Flash-Verbrauch: Sämtliche EPG-Caches (Gzip-komprimiert) und Vorschaubilder/Senderlogos liegen komplett in /tmp (RAM).
 • OpenATV-Settings-Backup-kompatibel: Einstellungen, Favoriten, IPTV-Server und YouTube-Login liegen unter /etc/enigma2/ und bleiben bei Updates erhalten.
+
+• Ersteller & Support: Entwickelt von cojo_jr – offizieller Support ausschließlich auf https://www.boxpirates.to
