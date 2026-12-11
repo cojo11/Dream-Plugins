@@ -138,6 +138,20 @@ def set_browse_dir(path):
     _SESSION_BROWSE_DIR = i18n.to_unicode(path or "")
 
 
+def reset_browse_dir():
+    global _SESSION_BROWSE_DIR
+    _SESSION_BROWSE_DIR = ""
+
+
+def is_nondefault_browse_dir(path=None):
+    try:
+        def_d = os.path.normpath(i18n.to_unicode(ensure_rec_dir())).rstrip("/")
+        cur_d = os.path.normpath(i18n.to_unicode(path if path is not None else get_browse_dir())).rstrip("/")
+        return bool(cur_d and def_d and cur_d != def_d)
+    except Exception:
+        return False
+
+
 def rec_dir_choices():
     st = speicher.get_settings()
     raw = [st.get("rec_dir") or "", "/media/hdd/movie", "/media/usb/movie"]

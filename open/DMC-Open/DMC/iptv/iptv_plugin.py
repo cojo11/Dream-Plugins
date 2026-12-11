@@ -67,6 +67,28 @@ def make_timer():
     return eTimer()
 
 
+def best_open_service_id():
+    try:
+        from .. import plugin as dmc_main
+        return dmc_main.best_open_service_id()
+    except Exception:
+        pass
+    if os.path.exists("/usr/bin/exteplayer3") and os.path.exists("/usr/lib/enigma2/python/Plugins/SystemPlugins/ServiceApp"):
+        return 5002
+    return 4097
+
+
+def best_open_file_service_id(path=""):
+    try:
+        from .. import plugin as dmc_main
+        return dmc_main.best_open_file_service_id(path)
+    except Exception:
+        pass
+    if path and path.lower().endswith((".ts", ".m2ts")):
+        return 1
+    return best_open_service_id()
+
+
 def connect_timer(timer, fn):
     try:
         return timer.timeout.connect(fn)
@@ -269,18 +291,18 @@ class LineaQuickZapScreen(Screen):
         self["list"].set_focused(True)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfobarEPGActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfoActions", "InfobarEPGActions"],
             {
                 "up": boundFunction(self._move, "up"),
                 "down": boundFunction(self._move, "down"),
-                "upRepeated": boundFunction(self._move, "up"),
-                "downRepeated": boundFunction(self._move, "down"),
                 "left": boundFunction(self._move, "pageUp"),
                 "right": boundFunction(self._move, "pageDown"),
+                "chplus": boundFunction(self._switch_bq, 1),
+                "chminus": boundFunction(self._switch_bq, -1),
                 "nextBouquet": boundFunction(self._switch_bq, 1),
                 "prevBouquet": boundFunction(self._switch_bq, -1),
                 "info": self._show_info,
-                "showEventInfo": self._show_info,
+                "EPGPressed": self._show_info,
                 "ok": self._pick,
                 "cancel": self._close_cancel,
                 "red": self._close_cancel,
@@ -448,11 +470,6 @@ class LineaPlayerScreen(
     def __init__(self, session, channels, pos, srv, buffer_mb=4, on_seen_cb=None, bouquets=None, cur_bq_idx=0, resume_sec=0):
         self.skin = ui_skin.build_player_skin()
         Screen.__init__(self, session)
-        InfoBarBase.__init__(self, steal_current_service=True)
-        InfoBarSeek.__init__(self)
-        InfoBarAudioSelection.__init__(self)
-        InfoBarSubtitleSupport.__init__(self)
-        InfoBarNotifications.__init__(self)
 
         self.channels = list(channels or [])
         self.pos = max(0, min(len(self.channels) - 1, int(pos or 0))) if self.channels else 0
@@ -519,18 +536,34 @@ class LineaPlayerScreen(
         self["buf_info"] = Label("")
         self["sub_badge"] = Label("")
 
+        self.hide_timer = make_timer()
+        self._hide_conn = connect_timer(self.hide_timer, self._hide_osd)
+        self.tick_timer = make_timer()
+        self._tick_conn = connect_timer(self.tick_timer, self._tick)
+        self.seen_timer = make_timer()
+        self._seen_conn = connect_timer(self.seen_timer, self._mark_current_seen)
+
+        InfoBarBase.__init__(self, steal_current_service=True)
+        InfoBarSeek.__init__(self)
+        InfoBarAudioSelection.__init__(self)
+        InfoBarSubtitleSupport.__init__(self)
+        InfoBarNotifications.__init__(self)
+
         self.player_picload = ePicLoad()
         self._player_pic_conn = connect_picload(self.player_picload, self._on_player_logo_decoded)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "MediaPlayerActions", "InfobarActions", "InfobarChannelSelection", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions", "LineaRecActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "MediaPlayerActions", "InfobarActions", "InfobarChannelSelection", "InfoActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions", "LineaRecActions"],
             {
                 "ok": self.toggle_osd,
                 "cancel": self.exit_player,
                 "stop": self.exit_player,
                 "up": boundFunction(self.zap, -1),
                 "down": boundFunction(self.zap, 1),
-                "openServiceList": self.open_channel_list,
+                "ChannelPlusPressed": self.open_channel_list,
+                "ChannelMinusPressed": self.open_channel_list,
+                "chplus": self.open_channel_list,
+                "chminus": self.open_channel_list,
                 "nextBouquet": self.open_channel_list,
                 "prevBouquet": self.open_channel_list,
                 "left": self.seek_back,
@@ -547,7 +580,7 @@ class LineaPlayerScreen(
                 "audioSelection": self.audioSelection,
                 "red": self.exit_player,
                 "info": self.show_event_detail,
-                "showEventInfo": self.show_event_detail,
+                "EPGPressed": self.show_event_detail,
                 "rec": self.toggle_rec,
                 "timers": self.open_timers,
             },
@@ -566,26 +599,16 @@ class LineaPlayerScreen(
             -3,
         )
 
-        self.__ev_tracker = ServiceEventTracker(
-            screen=self,
-            eventmap={
-                iPlayableService.evStart: self._on_ev_start,
-                iPlayableService.evUpdatedInfo: self._on_ev_updated_info,
-                iPlayableService.evSeekableStatusChanged: self._on_seekable_changed,
-                iPlayableService.evVideoSizeChanged: self._on_video_size,
-                iPlayableService.evSubtitleListChanged: self._apply_subtitles,
-                iPlayableService.evEOF: self._on_eof,
-            },
-        )
-
-        self.hide_timer = make_timer()
-        self._hide_conn = connect_timer(self.hide_timer, self._hide_osd)
-
-        self.tick_timer = make_timer()
-        self._tick_conn = connect_timer(self.tick_timer, self._tick)
-
-        self.seen_timer = make_timer()
-        self._seen_conn = connect_timer(self.seen_timer, self._mark_current_seen)
+        _ev_map = {
+            iPlayableService.evStart: self._on_ev_start,
+            iPlayableService.evUpdatedInfo: self._on_ev_updated_info,
+            iPlayableService.evSeekableStatusChanged: self._on_seekable_changed,
+            iPlayableService.evVideoSizeChanged: self._on_video_size,
+            iPlayableService.evEOF: self._on_eof,
+        }
+        if hasattr(iPlayableService, "evSubtitleListChanged"):
+            _ev_map[iPlayableService.evSubtitleListChanged] = self._apply_subtitles
+        self.__ev_tracker = ServiceEventTracker(screen=self, eventmap=_ev_map)
 
         self.onLayoutFinish.append(self._on_ready)
         self.onClose.append(self._cleanup)
@@ -635,21 +658,44 @@ class LineaPlayerScreen(
         engine = st_cfg.get("engine", "auto")
         is_live = (ch.get("type", "live") == "live")
         is_ts = False
+        def_sid = best_open_service_id()
         if is_local:
             play_url = raw_url
-            low_p = raw_url.lower()
-            svc_type = 1 if (low_p.endswith(".ts") or low_p.endswith(".m2ts")) else 4097
-            eng_tag = os.path.splitext(raw_url)[1].lstrip(".").upper() or "FILE"
+            svc_type = best_open_file_service_id(raw_url)
+            ext_lbl = os.path.splitext(raw_url)[1].lstrip(".").upper() or "FILE"
+            if svc_type == 5001:
+                eng_tag = "%s · HEVC 5001" % ext_lbl
+            elif svc_type == 5002:
+                eng_tag = "%s · 5002" % ext_lbl
+            else:
+                eng_tag = ext_lbl
         elif not is_live:
             # VOD/Serien ueber HTTP-Range-faehigen RAM-Ringpuffer abspielen (206 Partial Content + Reconnect)
             play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=False, use_ffmpeg=False)
-            svc_type = (5002 if os.path.exists("/usr/bin/exteplayer3") else 4097) if engine in ("8193", "5002") else 4097
-            eng_tag = str(svc_type)
+            probe_vod = ("%s %s %s" % (ch.get("name", ""), ch.get("cat_name", ""), raw_url)).lower()
+            want_hevc_gst = (
+                os.path.exists("/sys/class/vdec/vdec_status")
+                and any(k in probe_vod for k in ("hevc", "h265", "h.265", "x265", " 4k", "uhd", "2160p"))
+                and os.path.exists("/usr/lib/enigma2/python/Plugins/SystemPlugins/ServiceApp")
+                and (os.path.exists("/usr/bin/gstplayer2") or os.path.exists("/usr/bin/gstplayer"))
+            )
+            if engine == "4097":
+                svc_type = 4097
+            elif engine == "5001" or (engine == "auto" and want_hevc_gst):
+                svc_type = 5001
+            else:
+                svc_type = def_sid
+            eng_tag = "5001 GstPlayer" if svc_type == 5001 else ("5002 ExtePlayer3" if svc_type == 5002 else str(svc_type))
         elif engine == "auto":
-            use_ff = bool(st_cfg.get("hls_ffmpeg", True) and is_live)
-            play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=use_ff)
-            svc_type = 1 if is_ts else 4097
-            eng_tag = "1:0:1 TS-Sync" if is_ts else ("1:0:1" if svc_type == 1 else str(svc_type))
+            if def_sid == 5002:
+                play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=False)
+                svc_type = 5002
+                eng_tag = "5002 ExtePlayer3"
+            else:
+                use_ff = bool(st_cfg.get("hls_ffmpeg", True) and is_live)
+                play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=use_ff)
+                svc_type = 1 if is_ts else 4097
+                eng_tag = "1:0:1 TS-Sync" if is_ts else ("1:0:1" if svc_type == 1 else str(svc_type))
         elif engine == "1":
             use_ff = bool(is_live)
             play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=use_ff)
@@ -657,8 +703,8 @@ class LineaPlayerScreen(
             eng_tag = "1:0:1 TS-Sync" if is_ts else "1:0:1"
         elif engine in ("8193", "5002"):
             play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=False)
-            svc_type = 5002 if os.path.exists("/usr/bin/exteplayer3") else 4097
-            eng_tag = str(svc_type)
+            svc_type = def_sid
+            eng_tag = "5002 ExtePlayer3" if svc_type == 5002 else str(svc_type)
         else:
             play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=False)
             svc_type = 4097
@@ -866,48 +912,8 @@ class LineaPlayerScreen(
         return v_frames, v_pts, pcr_pts
 
     def _check_vdec_freeze(self):
-        try:
-            now = time.time()
-            if (
-                self.is_paused
-                or self._pending_resume_sec > 0
-                or self._resume_verify_ticks > 0
-                or now < self._seek_grace_until
-                or now < self._vdec_recover_until
-                or self._last_vod_pos < 3
-            ):
-                self._vdec_stuck_ticks = 0
-                self._vdec_last_pcr = -1
-                return
-            v_frames, v_pts, pcr_pts = self._read_vdec_sample()
-            if pcr_pts < 0 or (v_frames < 0 and not v_pts):
-                return
-            same_video = ((v_frames >= 0 and v_frames == self._vdec_last_frames) and (not v_pts or v_pts == self._vdec_last_pts))
-            if v_frames < 0 and v_pts:
-                same_video = (v_pts == self._vdec_last_pts)
-            pcr_moving = (self._vdec_last_pcr >= 0 and abs(pcr_pts - self._vdec_last_pcr) >= 22500)
-            self._vdec_last_frames = v_frames
-            self._vdec_last_pts = v_pts
-            self._vdec_last_pcr = pcr_pts
-            if same_video and pcr_moving:
-                self._vdec_stuck_ticks += 1
-                if self._vdec_stuck_ticks >= 3:
-                    self._vdec_stuck_ticks = 0
-                    self._vdec_recover_until = now + 12.0
-                    self._vdec_last_pcr = -1
-                    cur_pos = int(self._last_vod_pos or 0)
-                    if abs(cur_pos - self._vdec_stuck_pos) <= 12 and (now - self._vdec_stuck_at) <= 45.0:
-                        # Selber defekter HEVC-Frame erneut: kurz drueberspringen
-                        self._vdec_stuck_pos = -999
-                        self.seek_rel(6)
-                    else:
-                        self._vdec_stuck_pos = cur_pos
-                        self._vdec_stuck_at = now
-                        self.seek_rel(-5)
-            else:
-                self._vdec_stuck_ticks = 0
-        except Exception:
-            pass
+        # Nur fuer DreamOS relevant; unter OpenATV nicht ausfuehren (verhindert Fehl-Seeks).
+        return
 
     def _try_apply_resume(self):
         if self._pending_resume_sec <= 0:
@@ -1141,12 +1147,19 @@ class LineaPlayerScreen(
             sub = self.getCurrentServiceSubtitle()
             if not sub:
                 return
-            cnt = sub.getNumberOfSubtitleTracks() or 0
-            if not self.subs_on or cnt <= 0:
-                self.setSubtitlesEnable(False)
-            else:
-                self.selected_subtitle = 0
-                self.setSubtitlesEnable(True)
+            if hasattr(self, "setSubtitlesEnable"):
+                cnt = sub.getNumberOfSubtitleTracks() or 0
+                if not self.subs_on or cnt <= 0:
+                    self.setSubtitlesEnable(False)
+                else:
+                    self.selected_subtitle = 0
+                    self.setSubtitlesEnable(True)
+            elif hasattr(self, "enableSubtitle"):
+                slist = sub.getSubtitleList() if hasattr(sub, "getSubtitleList") else []
+                if not self.subs_on or not slist:
+                    self.enableSubtitle(None)
+                else:
+                    self.enableSubtitle(slist[0])
         except Exception:
             pass
 
@@ -1179,16 +1192,18 @@ class LineaPlayerScreen(
         self._show_locked = getattr(self, "_show_locked", 0) + 1
         self.show_osd()
         try:
-            self.hide_timer.stop()
+            if hasattr(self, "hide_timer"):
+                self.hide_timer.stop()
         except Exception:
             pass
 
     def unlockShow(self):
         self._show_locked = max(0, getattr(self, "_show_locked", 0) - 1)
-        if self._show_locked == 0 and self.osd_visible:
+        if self._show_locked == 0 and getattr(self, "osd_visible", True):
             try:
-                self.hide_timer.stop()
-                self.hide_timer.start(5000, True)
+                if hasattr(self, "hide_timer"):
+                    self.hide_timer.stop()
+                    self.hide_timer.start(5000, True)
             except Exception:
                 pass
 
@@ -1208,6 +1223,9 @@ class LineaPlayerScreen(
                     if wk:
                         speicher.clear_resume(wk)
                     self._on_eof()
+                    if ch.get("type") == "local" and aufnahmen.is_nondefault_browse_dir(os.path.dirname(i18n.to_unicode(ch.get("url") or ""))):
+                        self.close(self.pos)
+                        return
                 self.show_osd()
                 self.hide_timer.stop()
         except Exception:
@@ -2087,8 +2105,8 @@ class LineaFolderScreen(Screen):
             {
                 "up": self["list"].up,
                 "down": self["list"].down,
-                "upRepeated": self["list"].up,
-                "downRepeated": self["list"].down,
+                "chplus": self["list"].pageUp,
+                "chminus": self["list"].pageDown,
                 "nextBouquet": self["list"].pageUp,
                 "prevBouquet": self["list"].pageDown,
                 "ok": self._on_ok,
@@ -2120,7 +2138,7 @@ class LineaFolderScreen(Screen):
             subdirs.sort(key=lambda x: i18n.to_unicode(x).lower())
             for fn in subdirs:
                 fp = os.path.join(self.cur_dir, fn)
-                rows.append({"label": "📁  %s" % i18n.to_unicode(fn), "kind": "dir", "path": fp})
+                rows.append({"label": "»  %s" % i18n.to_unicode(fn), "kind": "dir", "path": fp})
         except Exception:
             pass
         self["list"].set_items(rows, keep_index=1 if len(rows) > 1 and rows[1].get("kind") == "up" else 0)
@@ -2370,7 +2388,7 @@ class LineaMainScreen(Screen):
         self._load_seq = 0
         self.viewing_rec = False
 
-        self["brand"] = Label(i18n.T("app_name") + " v1.19")
+        self["brand"] = Label(i18n.T("app_name") + " v1.20")
         self["srv_badge"] = Label("")
         self["buf_badge"] = Label("")
         self["clock"] = Label("")
@@ -2400,14 +2418,14 @@ class LineaMainScreen(Screen):
         self._pic_conn = connect_picload(self.picload, self._on_logo_decoded)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "MenuActions", "InfobarActions", "InfobarEPGActions", "LineaRecActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "MenuActions", "InfobarActions", "InfoActions", "InfobarEPGActions", "LineaRecActions"],
             {
                 "up": self.move_up,
                 "down": self.move_down,
-                "upRepeated": self.move_up,
-                "downRepeated": self.move_down,
                 "left": self.move_left,
                 "right": self.move_right,
+                "chplus": self.page_up,
+                "chminus": self.page_down,
                 "nextBouquet": self.page_up,
                 "prevBouquet": self.page_down,
                 "ok": self.press_ok,
@@ -2417,7 +2435,7 @@ class LineaMainScreen(Screen):
                 "yellow": self.open_search,
                 "blue": self.press_blue,
                 "info": self.open_cat_filter,
-                "showEventInfo": self.open_cat_filter,
+                "EPGPressed": self.open_cat_filter,
                 "rec": self.press_rec,
                 "timers": self.open_timers,
                 "pvr": self.open_recordings,
@@ -2450,6 +2468,7 @@ class LineaMainScreen(Screen):
             self.reload_playlist()
 
     def _on_close(self):
+        aufnahmen.reset_browse_dir()
         try:
             self.clock_timer.stop()
             self.epg_timer.stop()
@@ -2610,6 +2629,7 @@ class LineaMainScreen(Screen):
 
     def _apply_cat(self, cat_idx):
         self.viewing_rec = False
+        aufnahmen.reset_browse_dir()
         self.search_filter = ""
         rows = self["cat_list"].raw_items()
         if not rows or cat_idx < 0 or cat_idx >= len(rows):
@@ -2984,22 +3004,35 @@ class LineaMainScreen(Screen):
             if play_list and play_list[0].get("type") == "nav_dir":
                 play_list = [x for x in play_list if x.get("type") != "nav_dir"]
                 play_idx = max(0, idx - 1)
+            was_nondefault_local = bool(
+                self.viewing_rec and (
+                    aufnahmen.is_nondefault_browse_dir()
+                    or aufnahmen.is_nondefault_browse_dir(os.path.dirname(i18n.to_unicode(ch.get("url") or "")))
+                )
+            )
+            live_cb = None if was_nondefault_local else (lambda: run_ui(self._refresh_channel_rows))
             def _launch(rsec):
                 self.session.openWithCallback(
-                    self._after_player,
+                    lambda last_pos=None: self._after_player(last_pos, reset_local=was_nondefault_local),
                     LineaPlayerScreen,
                     play_list,
                     play_idx,
                     self.srv,
                     mb,
-                    lambda: run_ui(self._refresh_channel_rows),
+                    live_cb,
                     bqs,
                     bqi,
                     resume_sec=rsec,
                 )
             ask_resume_and_play(self.session, ch, _launch)
 
-    def _after_player(self, last_pos=None):
+    def _after_player(self, last_pos=None, reset_local=False):
+        if self.viewing_rec and (reset_local or aufnahmen.is_nondefault_browse_dir()):
+            aufnahmen.reset_browse_dir()
+            self.cur_logo_url = ""
+            _set_widget_pixmap(self["logo"], None)
+            self._load_local_recordings(focus_col1=True)
+            return
         if isinstance(last_pos, int) and 0 <= last_pos < len(self.channels):
             self._refresh_channel_rows(keep_idx=last_pos)
         else:
@@ -3260,6 +3293,12 @@ class LineaMainScreen(Screen):
         self.reload_playlist(reparse_only=reparse_only)
 
     def press_exit(self):
+        if self.viewing_rec and aufnahmen.is_nondefault_browse_dir():
+            aufnahmen.reset_browse_dir()
+            self.cur_logo_url = ""
+            _set_widget_pixmap(self["logo"], None)
+            self._load_local_recordings(focus_col1=True)
+            return
         if self.focus_col == 1:
             if self.viewing_rec:
                 self._apply_cat(self.active_cat_row)
@@ -3269,6 +3308,7 @@ class LineaMainScreen(Screen):
             self._apply_cat(self.active_cat_row)
             self._set_focus_col(0)
             return
+        aufnahmen.reset_browse_dir()
         self.close()
 
 
@@ -3304,12 +3344,12 @@ class LineaEventInfoScreen(Screen):
         self._clock_conn = connect_timer(self.clock_timer, self._tick_clock)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "InfobarActions", "InfobarEPGActions", "LineaRecActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "InfobarActions", "InfoActions", "InfobarEPGActions", "LineaRecActions"],
             {
                 "ok": self.close,
                 "cancel": self.close,
                 "info": self.close,
-                "showEventInfo": self.close,
+                "EPGPressed": self.close,
                 "green": self.press_green,
                 "rec": self.press_green,
                 "yellow": self.press_yellow,

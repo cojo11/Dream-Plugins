@@ -1173,6 +1173,9 @@ class LineaPlayerScreen(
                     if wk:
                         speicher.clear_resume(wk)
                     self._on_eof()
+                    if ch.get("type") == "local" and aufnahmen.is_nondefault_browse_dir(os.path.dirname(i18n.to_unicode(ch.get("url") or ""))):
+                        self.close(self.pos)
+                        return
                 self.show_osd()
                 self.hide_timer.stop()
         except Exception:
@@ -2335,7 +2338,7 @@ class LineaMainScreen(Screen):
         self._load_seq = 0
         self.viewing_rec = False
 
-        self["brand"] = Label(i18n.T("app_name") + " v1.19")
+        self["brand"] = Label(i18n.T("app_name") + " v1.20")
         self["srv_badge"] = Label("")
         self["buf_badge"] = Label("")
         self["clock"] = Label("")
@@ -2415,6 +2418,7 @@ class LineaMainScreen(Screen):
             self.reload_playlist()
 
     def _on_close(self):
+        aufnahmen.reset_browse_dir()
         try:
             self.clock_timer.stop()
             self.epg_timer.stop()
@@ -2575,6 +2579,7 @@ class LineaMainScreen(Screen):
 
     def _apply_cat(self, cat_idx):
         self.viewing_rec = False
+        aufnahmen.reset_browse_dir()
         self.search_filter = ""
         rows = self["cat_list"].raw_items()
         if not rows or cat_idx < 0 or cat_idx >= len(rows):
@@ -2953,22 +2958,39 @@ class LineaMainScreen(Screen):
             if play_list and play_list[0].get("type") == "nav_dir":
                 play_list = [x for x in play_list if x.get("type") != "nav_dir"]
                 play_idx = max(0, idx - 1)
+            was_nondefault_local = bool(
+                self.viewing_rec and (
+                    aufnahmen.is_nondefault_browse_dir()
+                    or aufnahmen.is_nondefault_browse_dir(os.path.dirname(i18n.to_unicode(ch.get("url") or "")))
+                )
+            )
+            live_cb = None if was_nondefault_local else (lambda: run_ui(self._refresh_channel_rows))
             def _launch(rsec):
                 self.session.openWithCallback(
-                    self._after_player,
+                    lambda last_pos=None: self._after_player(last_pos, reset_local=was_nondefault_local),
                     LineaPlayerScreen,
                     play_list,
                     play_idx,
                     self.srv,
                     mb,
-                    lambda: run_ui(self._refresh_channel_rows),
+                    live_cb,
                     bqs,
                     bqi,
                     resume_sec=rsec,
                 )
             ask_resume_and_play(self.session, ch, _launch)
 
-    def _after_player(self, last_pos=None):
+    def _after_player(self, last_pos=None, reset_local=False):
+        if self.viewing_rec and (reset_local or aufnahmen.is_nondefault_browse_dir()):
+            aufnahmen.reset_browse_dir()
+            self.cur_logo_url = ""
+            try:
+                if self["logo"].instance is not None:
+                    self["logo"].instance.setPixmap(gPixmapPtr())
+            except Exception:
+                pass
+            self._load_local_recordings(focus_col1=True)
+            return
         if isinstance(last_pos, int) and 0 <= last_pos < len(self.channels):
             self._refresh_channel_rows(keep_idx=last_pos)
         else:
@@ -3229,6 +3251,16 @@ class LineaMainScreen(Screen):
         self.reload_playlist(reparse_only=reparse_only)
 
     def press_exit(self):
+        if self.viewing_rec and aufnahmen.is_nondefault_browse_dir():
+            aufnahmen.reset_browse_dir()
+            self.cur_logo_url = ""
+            try:
+                if self["logo"].instance is not None:
+                    self["logo"].instance.setPixmap(gPixmapPtr())
+            except Exception:
+                pass
+            self._load_local_recordings(focus_col1=True)
+            return
         if self.focus_col == 1:
             if self.viewing_rec:
                 self._apply_cat(self.active_cat_row)
@@ -3238,6 +3270,7 @@ class LineaMainScreen(Screen):
             self._apply_cat(self.active_cat_row)
             self._set_focus_col(0)
             return
+        aufnahmen.reset_browse_dir()
         self.close()
 
 

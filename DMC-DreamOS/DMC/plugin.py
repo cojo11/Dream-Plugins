@@ -1090,6 +1090,7 @@ class LineaMCDetailScreen(Screen):
         self.onClose.append(self._on_close)
 
     def _on_ready(self):
+        iptv_aufnahmen.reset_browse_dir()
         self._tick_clock()
         self.clock_timer.start(1000, False)
         self._set_rating(self.item.get("rating") or 0)
@@ -1626,6 +1627,7 @@ class LineaMCMainScreen(Screen):
         self.onClose.append(self._on_close)
 
     def _on_ready(self):
+        iptv_aufnahmen.reset_browse_dir()
         self._tick_clock()
         self.clock_timer.start(1000, False)
         self._build_portals()
@@ -1656,6 +1658,7 @@ class LineaMCMainScreen(Screen):
                 run_online_update_flow(self.session, silent_if_current=True, auto_install=False)
 
     def _on_close(self):
+        iptv_aufnahmen.reset_browse_dir()
         try:
             self.clock_timer.stop()
             self.det_timer.stop()
@@ -1798,6 +1801,7 @@ class LineaMCMainScreen(Screen):
         row = rows[idx]
         if row.get("is_header") or not row.get("pid"):
             return
+        iptv_aufnahmen.reset_browse_dir()
         self.active_portal_row = idx
         self["portal_list"].set_active_index(idx)
         pid = row["pid"]
@@ -2093,7 +2097,18 @@ class LineaMCMainScreen(Screen):
         self._schedule_detail()
 
     def press_back(self):
+        if self._is_movies_view() and iptv_aufnahmen.is_nondefault_browse_dir():
+            iptv_aufnahmen.reset_browse_dir()
+            self._logo_url = ""
+            try:
+                if self["logo"].instance is not None:
+                    self["logo"].instance.setPixmap(gPixmapPtr())
+            except Exception:
+                pass
+            self._reload_hdd_movies()
+            return
         if self.nav_stack:
+            iptv_aufnahmen.reset_browse_dir()
             prev_title, prev_items, prev_idx = self.nav_stack.pop()
             self.entries = prev_items
             self["col2_title"].setText(prev_title)
@@ -2104,11 +2119,22 @@ class LineaMCMainScreen(Screen):
 
     def press_exit(self):
         if self.focus_col == 1:
+            if self._is_movies_view() and iptv_aufnahmen.is_nondefault_browse_dir():
+                iptv_aufnahmen.reset_browse_dir()
+                self._logo_url = ""
+                try:
+                    if self["logo"].instance is not None:
+                        self["logo"].instance.setPixmap(gPixmapPtr())
+                except Exception:
+                    pass
+                self._reload_hdd_movies()
+                return
             if self.nav_stack:
                 self.press_back()
                 return
             self._set_focus_col(0)
             return
+        iptv_aufnahmen.reset_browse_dir()
         self.close()
 
     def press_download(self):
@@ -2323,16 +2349,34 @@ class LineaMCMainScreen(Screen):
                 break
         srv = iptv_speicher.server_active()
         mb = int(iptv_speicher.get_settings().get("buffer_mb", 4))
+        movie_dir = os.path.dirname(mc_store.to_unicode(it.get("url") or ""))
+        was_nondefault = iptv_aufnahmen.is_nondefault_browse_dir() or iptv_aufnahmen.is_nondefault_browse_dir(movie_dir)
+
+        def _after_hdd_play(*_args):
+            if was_nondefault or iptv_aufnahmen.is_nondefault_browse_dir():
+                iptv_aufnahmen.reset_browse_dir()
+                self._logo_url = ""
+                try:
+                    if self["logo"].instance is not None:
+                        self["logo"].instance.setPixmap(gPixmapPtr())
+                except Exception:
+                    pass
+                self._build_portals()
+                self._reload_hdd_movies()
+                return
+            self._after_play()
+
+        live_cb = None if was_nondefault else (lambda: run_ui(self._refresh_item_rows))
 
         def _launch(rsec):
             self.session.openWithCallback(
-                self._after_play,
+                _after_hdd_play,
                 iptv_plugin.LineaPlayerScreen,
                 movies,
                 idx,
                 srv,
                 mb,
-                lambda: run_ui(self._refresh_item_rows),
+                live_cb,
                 resume_sec=rsec,
             )
 

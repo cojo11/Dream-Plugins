@@ -58,6 +58,17 @@ def make_timer():
     return eTimer()
 
 
+def best_open_service_id():
+    try:
+        from .. import plugin as dmc_main
+        return dmc_main.best_open_service_id()
+    except Exception:
+        pass
+    if os.path.exists("/usr/bin/exteplayer3") and os.path.exists("/usr/lib/enigma2/python/Plugins/SystemPlugins/ServiceApp"):
+        return 5002
+    return 4097
+
+
 def connect_timer(timer, fn):
     try:
         return timer.timeout.connect(fn)
@@ -220,10 +231,6 @@ class DMCYTPlayerScreen(
     def __init__(self, session, item, on_close_cb=None, resume_sec=0):
         self.skin = yt_skin.build_player_skin()
         Screen.__init__(self, session)
-        InfoBarBase.__init__(self, steal_current_service=True)
-        InfoBarAudioSelection.__init__(self)
-        InfoBarSubtitleSupport.__init__(self)
-        InfoBarNotifications.__init__(self)
 
         self.item = dict(item or {})
         self.on_close_cb = on_close_cb
@@ -242,11 +249,19 @@ class DMCYTPlayerScreen(
         for wname in self._OSD_WIDGETS:
             self[wname] = Pixmap() if wname == "player_logo" else Label("")
 
+        self.hide_timer = make_timer()
+        self._hide_conn = connect_timer(self.hide_timer, self._hide_osd)
+
+        InfoBarBase.__init__(self, steal_current_service=True)
+        InfoBarAudioSelection.__init__(self)
+        InfoBarSubtitleSupport.__init__(self)
+        InfoBarNotifications.__init__(self)
+
         self.picload = ePicLoad()
         self._pic_conn = connect_picload(self.picload, self._on_logo_decoded)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfoActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions"],
             {
                 "ok": self.toggle_osd,
                 "cancel": self.exit_player,
@@ -263,7 +278,7 @@ class DMCYTPlayerScreen(
                 "playpauseService": self.toggle_pause,
                 "audioSelection": self.audioSelection,
                 "info": self.show_detail,
-                "showEventInfo": self.show_detail,
+                "EPGPressed": self.show_detail,
             },
             -2,
         )
@@ -290,8 +305,6 @@ class DMCYTPlayerScreen(
             },
         )
 
-        self.hide_timer = make_timer()
-        self._hide_conn = connect_timer(self.hide_timer, self._hide_osd)
         self.tick_timer = make_timer()
         self._tick_conn = connect_timer(self.tick_timer, self._tick)
 
@@ -380,7 +393,8 @@ class DMCYTPlayerScreen(
                     self.show_osd()
                     return
                 try:
-                    ref = eServiceReference(4097, 0, yt_store.u8(hls_u))
+                    sid = best_open_service_id()
+                    ref = eServiceReference(sid, 0, yt_store.u8(hls_u))
                     ref.setName(yt_store.u8(self.item.get("name") or "YouTube"))
                     self.session.nav.playService(ref)
                 except Exception as e:
@@ -503,18 +517,23 @@ class DMCYTPlayerScreen(
             pass
 
     def lockShow(self):
-        self._show_locked += 1
+        self._show_locked = getattr(self, "_show_locked", 0) + 1
         self.show_osd()
         try:
-            self.hide_timer.stop()
+            if hasattr(self, "hide_timer"):
+                self.hide_timer.stop()
         except Exception:
             pass
 
     def unlockShow(self):
-        self._show_locked = max(0, self._show_locked - 1)
-        if self._show_locked == 0 and self.osd_visible:
-            self.hide_timer.stop()
-            self.hide_timer.start(5000, True)
+        self._show_locked = max(0, getattr(self, "_show_locked", 0) - 1)
+        if self._show_locked == 0 and getattr(self, "osd_visible", True):
+            try:
+                if hasattr(self, "hide_timer"):
+                    self.hide_timer.stop()
+                    self.hide_timer.start(5000, True)
+            except Exception:
+                pass
 
     def doShow(self):
         self.show_osd()
@@ -638,12 +657,12 @@ class DMCYTDetailScreen(Screen):
         self._clock_conn = connect_timer(self.clock_timer, self._tick_clock)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "InfobarActions", "InfobarEPGActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "InfobarActions", "InfoActions", "InfobarEPGActions"],
             {
                 "ok": self.close,
                 "cancel": self.close,
                 "info": self.close,
-                "showEventInfo": self.close,
+                "EPGPressed": self.close,
                 "red": self._toggle_sub,
                 "green": self._do_dl,
                 "yellow": self._do_related,
@@ -917,14 +936,14 @@ class DMCYTMainScreen(Screen):
         self._det_conn = connect_timer(self.det_timer, self._load_detail)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfobarEPGActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfoActions", "InfobarEPGActions"],
             {
                 "up": self.move_up,
                 "down": self.move_down,
-                "upRepeated": self.move_up,
-                "downRepeated": self.move_down,
                 "left": self.move_left,
                 "right": self.move_right,
+                "chplus": self.page_up,
+                "chminus": self.page_down,
                 "nextBouquet": self.page_up,
                 "prevBouquet": self.page_down,
                 "ok": self.press_ok,
@@ -934,7 +953,7 @@ class DMCYTMainScreen(Screen):
                 "yellow": self.open_search,
                 "blue": self.press_blue,
                 "info": self.open_info,
-                "showEventInfo": self.open_info,
+                "EPGPressed": self.open_info,
             },
             -2,
         )
@@ -1103,7 +1122,7 @@ class DMCYTMainScreen(Screen):
             if it.get("is_back"):
                 pref = "↩ "
             elif it.get("is_action"):
-                pref = "▸ "
+                pref = "» "
             else:
                 k = yt_store.item_key(it)
                 if k in fav_keys:

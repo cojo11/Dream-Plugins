@@ -1,5 +1,5 @@
 {
-  "version": "2.9",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_2.9_all.deb",
-  "changelog": "• Autostart von DMC & LineaIPTV-Einzelplugin sauber getrennt (beide parallel nutzbar)\n• Kompletter EPG- & Bilder-Cache Gzip-komprimiert in /tmp (0 MB Flash-Verbrauch)"
+  "version": "3.0",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.0_all.deb",
+  "changelog": "• MySpass komplett mit 167+ Shows A–Z, allen Staffeln, ganzen Folgen, Clips & Suche\n• Movieplayer: Sofortiger Rücksprung nach /media/hdd/movie nach Wiedergabe aus anderen Ordnern\n• 0 MB Flash-Verbrauch (Gzip-komprimierter EPG- & Bilder-Cache in /tmp)"
 }

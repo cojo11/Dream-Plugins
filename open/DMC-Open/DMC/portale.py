@@ -1308,56 +1308,393 @@ def search_netzkino(query):
     return out
 
 
-# ================================================================ 5) MySpass (Comedy / Stromberg / Live-Bühne)
-def load_myspass_home():
+# ================================================================ 5) MySpass (Alle 167 Shows A-Z, Staffeln, Folgen, Rubriken & Suche)
+_MS_API = "https://cms-myspass.vanilla-ott.com/api/"
+_MS_TOK = (
+    "62ff4a5639cf19050b28398e5555659835fdd6dce188dad0484d876fedffcd80a4f54b53892299f298e94021c249383"
+    "469d6ffcc9fa9f4762dacfcaf804f775cd1dec714b6c4db67e60238f14b9d2fc2184a0b171f4d7f43edf08254ca7f81"
+    "0213bccc37c9f26d1c6934892bb1f1169b5ac295ca3c26aaaaea751dd28be6c9a9"
+)
+_MS_CDN_VID = "https://1754936693.rsc.cdn77.org"
+_MS_CDN_IMG = "https://1403103913.rsc.cdn77.org"
+_MS_SHOWS_CACHE = {"ts": 0.0, "shows": None}
+_MS_HOME_CACHE = {"ts": 0.0, "secs": None}
+
+
+def _ms_get(ep):
+    return http_json(_MS_API + ep, headers={"Authorization": "Bearer " + _MS_TOK}, timeout=12)
+
+
+def _ms_img(url_or_obj):
+    u = ""
+    if isinstance(url_or_obj, dict):
+        d = url_or_obj.get("data")
+        if isinstance(d, dict):
+            u = ((d.get("attributes") or {}).get("url") or "").strip()
+        elif "url" in url_or_obj:
+            u = (url_or_obj.get("url") or "").strip()
+    elif url_or_obj:
+        u = mc_store.to_unicode(url_or_obj).strip()
+    if u and not u.startswith("http"):
+        if not u.startswith("/"):
+            u = "/" + u
+        u = _MS_CDN_IMG + u
+    return u
+
+
+def _ms_video_to_item(vd, default_fmt="", default_cat="Comedy"):
+    if not isinstance(vd, dict):
+        return None
+    va = vd.get("attributes") or vd
+    vurl = (va.get("video_url") or "").strip()
+    if not vurl:
+        return None
+    if not vurl.startswith("http"):
+        if not vurl.startswith("/"):
+            vurl = "/" + vurl
+        vurl = _MS_CDN_VID + vurl
+    thumb = _ms_img(va.get("thumbnail_url") or va.get("teaser_image_big") or "")
+    fmt_name = (
+        ((((va.get("format") or {}).get("data") or {}).get("attributes") or {}).get("name") or "").strip()
+        or default_fmt
+    )
+    sea_name = ((((va.get("season") or {}).get("data") or {}).get("attributes") or {}).get("name") or "").strip()
+    ep_num = ((((va.get("episode") or {}).get("data") or {}).get("attributes") or {}).get("number"))
+    bdate = (va.get("broadcast_date") or "").strip()
+    raw_plen = va.get("play_length")
+    try:
+        plen = _fmt_dur(int(float(raw_plen))) if raw_plen is not None and str(raw_plen).strip() != "" else ""
+    except Exception:
+        plen = mc_store.to_unicode(raw_plen or "").strip()
+    title = (va.get("title") or va.get("unique_name") or "Folge").strip()
+    if ep_num:
+        try:
+            title = "Folge %d · %s" % (int(ep_num), title)
+        except Exception:
+            pass
+    disp = ("%s · %s" % (fmt_name, title)) if (fmt_name and fmt_name.lower() not in title.lower() and not default_fmt) else title
+    plot_parts = []
+    if fmt_name:
+        plot_parts.append(fmt_name + ((" · " + sea_name) if (sea_name and sea_name != fmt_name) else ""))
+    desc = (va.get("teaser_text") or va.get("keywords") or "").strip()
+    if desc:
+        plot_parts.append(desc)
+    return {
+        "portal": "myspass",
+        "id": "ms_v_%s" % vd.get("id", vurl),
+        "name": disp,
+        "url": encode_media_url(vurl),
+        "logo": thumb,
+        "cat_name": "MySpass · %s" % (fmt_name or default_cat),
+        "duration": plen,
+        "date": bdate,
+        "plot": "\n\n".join(plot_parts) if plot_parts else disp,
+        "is_live": False,
+        "is_audio": False,
+    }
+
+
+def _ms_format_to_folder(fd, cat_label="MySpass · Show"):
+    if not isinstance(fd, dict):
+        return None
+    fid = fd.get("id")
+    fa = fd.get("attributes") or {}
+    name = (fa.get("name") or "").strip()
+    if not fid or not name:
+        return None
+    n_sea = int(fa.get("number_of_seasons") or 0)
+    logo = _ms_img(fa.get("keyvisual_16_9")) or _ms_img(fa.get("logo_16_9"))
+    desc = (fa.get("long_description") or fa.get("medium_description") or fa.get("short_description") or name).strip()
+    dur = ("%d Staffeln" % n_sea) if n_sea > 1 else ("1 Staffel" if n_sea == 1 else "Show")
+    it = _menu_entry(
+        "myspass",
+        name,
+        "ms_format",
+        {"id": int(fid), "name": name, "logo": logo, "plot": desc},
+        plot=desc,
+        cat_name=cat_label,
+        logo=logo,
+    )
+    it["duration"] = dur
+    return it
+
+
+def _ms_all_shows():
+    now = time.time()
+    if _MS_SHOWS_CACHE["shows"] is not None and (now - _MS_SHOWS_CACHE["ts"]) < 3600:
+        return list(_MS_SHOWS_CACHE["shows"])
+    shows = []
+    seen = set()
+    for pg in (1, 2, 3):
+        try:
+            d = _ms_get(
+                "formats?pagination[page]=%d&pagination[pageSize]=100&sort=name:asc"
+                "&populate[keyvisual_16_9][fields]=url&populate[logo_16_9][fields]=url" % pg
+            )
+        except Exception:
+            break
+        rows = d.get("data") or []
+        if not rows:
+            break
+        for fd in rows:
+            fid = fd.get("id")
+            if fid in seen:
+                continue
+            seen.add(fid)
+            it = _ms_format_to_folder(fd)
+            if it:
+                shows.append(it)
+        pc = int((((d.get("meta") or {}).get("pagination") or {}).get("pageCount")) or 1)
+        if pg >= pc:
+            break
+    shows.sort(key=lambda x: (x.get("name") or "").lower())
+    if shows:
+        _MS_SHOWS_CACHE["ts"] = now
+        _MS_SHOWS_CACHE["shows"] = shows
+    return list(shows)
+
+
+def _ms_home_sections():
+    now = time.time()
+    if _MS_HOME_CACHE["secs"] is not None and (now - _MS_HOME_CACHE["ts"]) < 900:
+        return list(_MS_HOME_CACHE["secs"])
     html = http_get("https://www.myspass.de/")
     m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html)
     if not m:
         return []
     nd = json.loads(m.group(1))
     secs = ((nd.get("props") or {}).get("pageProps") or {}).get("data") or []
-    out = []
-    for sec in secs:
+    parsed = []
+    for idx, sec in enumerate(secs):
         attr = sec.get("attributes") or {}
         stitle = (attr.get("title") or "").strip()
-        items = attr.get("items") or []
-        vids = []
-        for it in items:
+        if not stitle:
+            continue
+        if stitle.lower() == "hero":
+            stitle = "Top-Highlights"
+        entries = []
+        for it in (attr.get("items") or []):
             vd = (it.get("video") or {}).get("data")
-            if not vd:
-                continue
-            va = vd.get("attributes") or {}
-            vurl = (va.get("video_url") or "").strip()
-            if not vurl:
-                continue
-            if not vurl.startswith("http"):
-                vurl = "https://1754936693.rsc.cdn77.org" + vurl
-            thumb = (va.get("thumbnail_url") or va.get("teaser_image_big") or "").strip()
-            if thumb and not thumb.startswith("http"):
-                thumb = "https://1403103913.rsc.cdn77.org" + thumb
-            fmt_name = ((((va.get("format") or {}).get("data") or {}).get("attributes") or {}).get("name") or "").strip()
-            bdate = (va.get("broadcast_date") or "").strip()
-            raw_plen = va.get("play_length")
-            plen = _fmt_dur(raw_plen) if isinstance(raw_plen, (int, float)) else mc_store.to_unicode(raw_plen or "").strip()
-            title = (va.get("title") or va.get("unique_name") or "Video").strip()
-            disp = ("%s · %s" % (fmt_name, title)) if (fmt_name and fmt_name.lower() not in title.lower()) else title
-            vids.append({
-                "portal": "myspass",
-                "id": "ms_%s" % vd.get("id", vurl),
-                "name": disp,
-                "url": encode_media_url(vurl),
-                "logo": thumb,
-                "cat_name": "MySpass · %s" % (fmt_name or stitle or "Comedy"),
-                "duration": plen,
-                "date": bdate,
-                "plot": (va.get("teaser_text") or va.get("keywords") or fmt_name or "").strip(),
-                "is_live": False,
-                "is_audio": False,
-            })
-        if vids:
-            if stitle and stitle.lower() != "hero":
-                out.append({"name": "── %s ──" % stitle, "is_header": True, "portal": "myspass"})
-            out.extend(vids)
+            fd = (it.get("format") or {}).get("data")
+            if vd:
+                vi = _ms_video_to_item(vd, default_cat=stitle)
+                if vi:
+                    entries.append(vi)
+            elif fd:
+                fi = _ms_format_to_folder(fd, cat_label="MySpass · %s" % stitle)
+                if fi:
+                    entries.append(fi)
+        if entries:
+            parsed.append({"idx": idx, "title": stitle, "items": entries})
+    if parsed:
+        _MS_HOME_CACHE["ts"] = now
+        _MS_HOME_CACHE["secs"] = parsed
+    return parsed
+
+
+def load_myspass_home():
+    secs = _ms_home_sections()
+    shows = _ms_all_shows()
+    out = [
+        _menu_entry(
+            "myspass",
+            "Suche in MySpass …",
+            "portal_search",
+            "myspass",
+            plot="Suche nach allen Shows, Comedians, Bühnenprogrammen und ganzen Folgen auf MySpass.",
+            cat_name="MySpass · Suche",
+        ),
+        _menu_entry(
+            "myspass",
+            "Alle Sendungen von A–Z (%d Shows)" % len(shows) if shows else "Alle Sendungen von A–Z",
+            "ms_az_letters",
+            "all",
+            plot="Alle %d kostenlosen MySpass-Shows, Sitcoms, Klassiker & Live-Bühnenprogramme (TV total, Pastewka, Stromberg, Atze Schröder, Bülent Ceylan, Ladykracher, NightWash, Schlag den Star u. v. m.) mit allen Staffeln & Folgen." % len(shows),
+            cat_name="MySpass · A–Z",
+        ),
+    ]
+    for s in secs:
+        out.append(_menu_entry(
+            "myspass",
+            "%s (%d)" % (s["title"], len(s["items"])),
+            "ms_sec",
+            s["idx"],
+            plot="MySpass Rubrik „%s“ (%d Einträge)." % (s["title"], len(s["items"])),
+            cat_name="MySpass · Rubrik",
+        ))
+    return out
+
+
+def load_myspass_section(sec_idx):
+    for s in _ms_home_sections():
+        if s["idx"] == sec_idx:
+            return list(s["items"])
+    return []
+
+
+def load_myspass_az_letters():
+    shows = _ms_all_shows()
+    out = [
+        _menu_entry(
+            "myspass",
+            "Alle %d Sendungen komplett (A–Z)" % len(shows),
+            "ms_az_letter",
+            "__ALL__",
+            plot="Komplette alphabetische Liste aller %d MySpass-Sendungen." % len(shows),
+            cat_name="MySpass · Alle Shows",
+        ),
+    ]
+    buckets = {}
+    for sh in shows:
+        nm = (sh.get("name") or "").strip()
+        ch0 = nm[0].upper() if nm else "#"
+        if not ("A" <= ch0 <= "Z"):
+            ch0 = "0-9"
+        buckets[ch0] = buckets.get(ch0, 0) + 1
+    for ltr in ["0-9"] + [chr(c) for c in range(ord("A"), ord("Z") + 1)]:
+        if buckets.get(ltr):
+            out.append(_menu_entry(
+                "myspass",
+                "%s  (%d Sendungen)" % (ltr, buckets[ltr]),
+                "ms_az_letter",
+                ltr,
+                plot="Alle MySpass-Sendungen mit Anfangsbuchstabe %s." % ltr,
+                cat_name="MySpass · %s" % ltr,
+            ))
+    return out
+
+
+def load_myspass_az_letter(ltr):
+    shows = _ms_all_shows()
+    if ltr == "__ALL__":
+        return shows
+    out = []
+    for sh in shows:
+        nm = (sh.get("name") or "").strip()
+        ch0 = nm[0].upper() if nm else "#"
+        if not ("A" <= ch0 <= "Z"):
+            ch0 = "0-9"
+        if ch0 == ltr:
+            out.append(sh)
+    return out
+
+
+def load_myspass_format(arg):
+    fid = int(arg["id"]) if isinstance(arg, dict) else int(arg)
+    fname = (arg.get("name") if isinstance(arg, dict) else "") or "Show"
+    flogo = (arg.get("logo") if isinstance(arg, dict) else "") or ""
+    fplot = (arg.get("plot") if isinstance(arg, dict) else "") or fname
+
+    d = _ms_get("formats?filters[id][$eq]=%d&populate[seasons]=seasons&populate[keyvisual_16_9][fields]=url&populate[logo_16_9][fields]=url" % fid)
+    rows = d.get("data") or []
+    if not rows:
+        return load_myspass_clips(fid, fname, flogo)
+    fa = rows[0].get("attributes") or {}
+    fname = (fa.get("name") or fname).strip()
+    flogo = _ms_img(fa.get("keyvisual_16_9")) or _ms_img(fa.get("logo_16_9")) or flogo
+    seasons = ((fa.get("seasons") or {}).get("data")) or []
+    seasons.sort(key=lambda s: (int((s.get("attributes") or {}).get("number") or 0), int(s.get("id") or 0)))
+
+    if len(seasons) == 1:
+        eps = load_myspass_season({"fid": fid, "sid": int(seasons[0]["id"]), "fname": fname, "flogo": flogo})
+        if eps:
+            return eps
+
+    out = []
+    for s in seasons:
+        sid = int(s.get("id") or 0)
+        sa = s.get("attributes") or {}
+        sname = (sa.get("name") or ("Staffel %s" % (sa.get("number") or sid))).strip()
+        sdesc = (sa.get("description") or fplot).strip()
+        out.append(_menu_entry(
+            "myspass",
+            sname,
+            "ms_season",
+            {"fid": fid, "sid": sid, "fname": fname, "sname": sname, "flogo": flogo},
+            plot=sdesc,
+            cat_name="MySpass · %s" % fname,
+            logo=flogo,
+        ))
+    out.append(_menu_entry(
+        "myspass",
+        "Clips & Highlights zu %s" % fname,
+        "ms_clips",
+        {"fid": fid, "fname": fname, "flogo": flogo},
+        plot="Kurzclips und Highlights aus „%s“." % fname,
+        cat_name="MySpass · Clips",
+        logo=flogo,
+    ))
+    return out
+
+
+def load_myspass_season(arg):
+    fid = int(arg["fid"])
+    sid = int(arg["sid"])
+    fname = arg.get("fname") or "Show"
+    flogo = arg.get("flogo") or ""
+    d = _ms_get(
+        "videos?filters[type][$in]=full_episode&filters[format][id][$eq]=%d&filters[season][id][$eq]=%d"
+        "&populate=episode&sort[0]=episode.number:asc&sort[1]=special_number:asc&pagination[page]=1&pagination[pageSize]=150"
+        % (fid, sid)
+    )
+    out = []
+    for vd in (d.get("data") or []):
+        vi = _ms_video_to_item(vd, default_fmt=fname)
+        if vi:
+            if not vi.get("logo") and flogo:
+                vi["logo"] = flogo
+            out.append(vi)
+    if not out:
+        return load_myspass_clips(fid, fname, flogo)
+    return out
+
+
+def load_myspass_clips(fid, fname="MySpass", flogo=""):
+    if isinstance(fid, dict):
+        flogo = fid.get("flogo") or ""
+        fname = fid.get("fname") or "MySpass"
+        fid = int(fid["fid"])
+    d = _ms_get(
+        "videos?filters[type][$contains]=clip&filters[format][id][$eq]=%d"
+        "&sort[createdAt]=desc&populate[episode][fields][0]=number&pagination[page]=1&pagination[pageSize]=100"
+        % int(fid)
+    )
+    out = []
+    for vd in (d.get("data") or []):
+        vi = _ms_video_to_item(vd, default_fmt=fname, default_cat="Clips")
+        if vi:
+            if not vi.get("logo") and flogo:
+                vi["logo"] = flogo
+            out.append(vi)
+    return out
+
+
+def search_myspass(query):
+    q = mc_store.u8(query or "").strip()
+    if not q:
+        return []
+    uq = url_quote(q)
+    out = []
+    try:
+        df = _ms_get("formats?filters[name][$containsi]=%s&populate[keyvisual_16_9][fields]=url&populate[logo_16_9][fields]=url&pagination[page]=1&pagination[pageSize]=50" % uq)
+        for fd in (df.get("data") or []):
+            fi = _ms_format_to_folder(fd, cat_label="MySpass · Sendung")
+            if fi:
+                out.append(fi)
+    except Exception:
+        pass
+    try:
+        dv = _ms_get(
+            "videos?filters[type][$contains]=full_episode&filters[title][$containsi]=%s"
+            "&populate[season][fields]=name&populate[format][fields]=name&pagination[page]=1&pagination[pageSize]=80"
+            % uq
+        )
+        for vd in (dv.get("data") or []):
+            vi = _ms_video_to_item(vd)
+            if vi:
+                out.append(vi)
+    except Exception:
+        pass
     return out
 
 
@@ -1516,6 +1853,18 @@ def load_folder(item):
         return fast_portale.load_ard_audiothek_shows()
     if fk == "ard_aud_show" and arg:
         return fast_portale.load_ard_audiothek_episodes(arg)
+    if fk == "ms_sec" and arg is not None:
+        return load_myspass_section(arg)
+    if fk == "ms_az_letters":
+        return load_myspass_az_letters()
+    if fk == "ms_az_letter" and arg:
+        return load_myspass_az_letter(arg)
+    if fk == "ms_format" and arg:
+        return load_myspass_format(arg)
+    if fk == "ms_season" and isinstance(arg, dict):
+        return load_myspass_season(arg)
+    if fk == "ms_clips" and arg:
+        return load_myspass_clips(arg)
     if item.get("nk_cat_id") is not None:
         return load_netzkino_cat(item["nk_cat_id"], cat_title=item.get("name") or "Netzkino")
     return []
@@ -1534,6 +1883,8 @@ def search_portal(folder_arg, query):
         return fast_portale.search_radiode_podcasts(query)
     if folder_arg == "twitch":
         return fast_portale.search_twitch(query)
+    if folder_arg == "myspass":
+        return search_myspass(query)
     if hasattr(folder_arg, "startswith") and folder_arg.startswith("mvw:"):
         return load_mvw_channel(folder_arg.split(":", 1)[1], query=query, size=100)
     return search_all(query)
@@ -1548,6 +1899,10 @@ def search_all(query):
         pass
     try:
         res.extend(search_netzkino(query))
+    except Exception:
+        pass
+    try:
+        res.extend(search_myspass(query))
     except Exception:
         pass
     return res

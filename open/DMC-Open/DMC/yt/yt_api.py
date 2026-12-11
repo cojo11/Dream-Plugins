@@ -1245,6 +1245,21 @@ class _ThreadedHTTPServer(SocketServer.ThreadingMixIn, BaseHTTPServer.HTTPServer
 
 
 HLS_ROOT = "/tmp/dmc_yt_hls"
+_HAS_HLS_MUXER = None
+
+
+def _ffmpeg_has_hls_muxer():
+    global _HAS_HLS_MUXER
+    if _HAS_HLS_MUXER is not None:
+        return _HAS_HLS_MUXER
+    try:
+        p = subprocess.Popen([FFMPEG_BIN, "-hide_banner", "-muxers"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out_b, _ = p.communicate()
+        txt = (out_b or b"").decode("utf-8", "replace")
+        _HAS_HLS_MUXER = bool(re.search(r"\bE\s+hls\b", txt))
+    except Exception:
+        _HAS_HLS_MUXER = False
+    return _HAS_HLS_MUXER
 
 
 class YTLocalProxy(object):
@@ -1293,6 +1308,15 @@ class YTLocalProxy(object):
                             return
                         sid, fn = parts[1], parts[2]
                         proxy_ref._serve_hls_file(self, sid, fn)
+                    elif path.startswith("/ts/"):
+                        parts = path.strip("/").split("/")
+                        if len(parts) != 2:
+                            self.send_error(404)
+                            return
+                        sid = parts[1]
+                        if sid.endswith(".ts"):
+                            sid = sid[:-3]
+                        proxy_ref._serve_ts_stream(self, sid)
                     else:
                         self.send_error(404)
 
@@ -1311,6 +1335,13 @@ class YTLocalProxy(object):
             self._hls_sessions.clear()
         for _, sess in sids:
             sess["stop"] = True
+            cond = sess.get("cond")
+            if cond is not None:
+                try:
+                    with cond:
+                        cond.notify_all()
+                except Exception:
+                    pass
             p = sess.get("proc")
             if p is not None and p not in procs:
                 procs.append(p)
@@ -1452,6 +1483,160 @@ class YTLocalProxy(object):
             except Exception:
                 pass
 
+    def _prepare_ts_pipe(self, tok, info, sid, ss=0):
+        """Streamt Video+Audio über FFmpeg -f mpegts pipe:1 mit 6-MB-RAM-Fenster (ideal für OpenATV & ExtePlayer3)."""
+        mode = info.get("mode")
+        ua = info.get("ua") or IOS_UA
+        is_live = bool(info.get("is_live"))
+
+        if mode == "hls":
+            cmd = [
+                FFMPEG_BIN, "-nostdin", "-v", "error",
+                "-user_agent", ua,
+                "-i", info["hls_url"],
+                "-c:v", "copy", "-c:a", "mp2", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                "-f", "mpegts", "pipe:1",
+            ]
+        elif mode == "hls_mux":
+            cmd = [FFMPEG_BIN, "-nostdin", "-v", "error", "-user_agent", ua]
+            if ss > 0:
+                cmd += ["-ss", str(int(ss))]
+            cmd += ["-i", info["v_url"], "-user_agent", ua]
+            if ss > 0:
+                cmd += ["-ss", str(int(ss))]
+            cmd += [
+                "-i", info["a_url"], "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-c:a", "mp2", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                "-f", "mpegts", "pipe:1",
+            ]
+        else:
+            v_local = "http://127.0.0.1:%d/raw/v/%s" % (self._port, tok)
+            a_local = "http://127.0.0.1:%d/raw/a/%s" % (self._port, tok)
+            cmd = [FFMPEG_BIN, "-nostdin", "-v", "error"]
+            if ss > 0:
+                cmd += ["-ss", str(int(ss))]
+            cmd += ["-i", v_local]
+            if ss > 0:
+                cmd += ["-ss", str(int(ss))]
+            cmd += [
+                "-i", a_local, "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-c:a", "mp2", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                "-f", "mpegts", "pipe:1",
+            ]
+
+        devnull = open(os.devnull, "wb")
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=devnull, bufsize=0)
+        try:
+            devnull.close()
+        except Exception:
+            pass
+
+        cond = threading.Condition()
+        sess = {
+            "sid": sid,
+            "dir": "",
+            "proc": proc,
+            "cond": cond,
+            "chunks": [],       # [(start_off, bytes), ...]
+            "base_off": 0,
+            "write_off": 0,
+            "max_read": 0,
+            "eof": False,
+            "stop": False,
+            "is_live": is_live,
+        }
+        with self._lock:
+            self._hls_sessions[sid] = sess
+            self._active_procs.add(proc)
+
+        max_ahead = 6 * 1024 * 1024
+        keep_behind = 768 * 1024
+
+        def _pump():
+            try:
+                while not sess["stop"]:
+                    buf = proc.stdout.read(32768)
+                    if not buf:
+                        break
+                    with cond:
+                        off = sess["write_off"]
+                        sess["chunks"].append((off, buf))
+                        sess["write_off"] = off + len(buf)
+                        # Ältere Chunks hinter max_read - keep_behind freigeben
+                        if is_live:
+                            trim_before = max(0, sess["write_off"] - (3 * 1024 * 1024))
+                        else:
+                            trim_before = max(0, sess["max_read"] - keep_behind)
+                        while len(sess["chunks"]) > 4 and (sess["chunks"][0][0] + len(sess["chunks"][0][1])) < trim_before:
+                            sess["chunks"].pop(0)
+                        if sess["chunks"]:
+                            sess["base_off"] = sess["chunks"][0][0]
+                        cond.notify_all()
+                        # Backpressure bei VOD: FFmpeg pausiert automatisch über die Pipe, wenn der Player pausiert
+                        while (not is_live) and (not sess["stop"]) and (sess["write_off"] - sess["max_read"]) > max_ahead:
+                            cond.wait(0.25)
+            except Exception:
+                pass
+            finally:
+                with cond:
+                    sess["eof"] = True
+                    cond.notify_all()
+
+        pt = threading.Thread(target=_pump)
+        pt.daemon = True
+        pt.start()
+
+        deadline = time.time() + 10.0
+        while time.time() < deadline and not sess["stop"]:
+            if sess["write_off"] >= 65536:
+                break
+            if sess["eof"]:
+                break
+            time.sleep(0.05)
+
+        if sess["write_off"] < 188:
+            raise RuntimeError("MPEG-TS-Stream konnte nicht gestartet werden")
+        return "http://127.0.0.1:%d/ts/%s.ts" % (self._port, sid)
+
+    def _serve_ts_stream(self, handler, sid):
+        with self._lock:
+            sess = self._hls_sessions.get(sid)
+        if not sess or sess.get("stop"):
+            handler.send_error(404)
+            return
+        cond = sess["cond"]
+        try:
+            handler.send_response(200)
+            handler.send_header("Content-Type", "video/mp2t")
+            handler.send_header("Cache-Control", "no-cache")
+            handler.end_headers()
+            with cond:
+                read_pos = sess["base_off"]
+            while not sess["stop"]:
+                chunk_to_send = None
+                with cond:
+                    if read_pos < sess["base_off"]:
+                        read_pos = sess["base_off"]
+                    for c_off, c_buf in sess["chunks"]:
+                        c_end = c_off + len(c_buf)
+                        if c_end > read_pos:
+                            rel = max(0, read_pos - c_off)
+                            chunk_to_send = c_buf[rel:]
+                            read_pos = c_end
+                            if read_pos > sess["max_read"]:
+                                sess["max_read"] = read_pos
+                            cond.notify_all()
+                            break
+                    if chunk_to_send is None:
+                        if sess["eof"] or sess["stop"]:
+                            break
+                        cond.wait(0.5)
+                        continue
+                if chunk_to_send:
+                    handler.wfile.write(chunk_to_send)
+        except Exception:
+            pass
+
     def prepare_hls(self, tok, ss=0):
         self.ensure_started()
         info = self.get_token(tok)
@@ -1460,6 +1645,9 @@ class YTLocalProxy(object):
         self.stop_active_streams()
 
         sid = "%s_%d" % (tok, int(time.time() * 1000))
+        if not _ffmpeg_has_hls_muxer():
+            return self._prepare_ts_pipe(tok, info, sid, ss=ss)
+
         hdir = os.path.join(HLS_ROOT, sid)
         os.makedirs(hdir)
 
@@ -1643,23 +1831,20 @@ def resolve_stream(item, max_h=1080):
         if vps.get("status") == "OK" and vhls:
             vis_live = bool(vvd.get("isLiveContent") or item.get("is_live"))
             dur_s = _fill_video_meta(item, vvd)
-            if vis_live:
-                tok, port = PROXY.register({"mode": "hls", "hls_url": vhls, "ua": VOS_UA, "is_live": True})
-                return {"mode": "hls", "token": tok, "port": port, "quality": "LIVE", "duration_s": 0, "is_live": True}
             v_u, a_u, vh = _parse_hls_master(vhls, VOS_UA, max_h=max_h)
             if v_u and a_u:
-                tok, port = PROXY.register({"mode": "hls_mux", "v_url": v_u, "a_url": a_u, "ua": VOS_UA, "is_live": False})
+                tok, port = PROXY.register({"mode": "hls_mux", "v_url": v_u, "a_url": a_u, "ua": VOS_UA, "is_live": vis_live})
                 return {
                     "mode": "hls_mux",
                     "token": tok,
                     "port": port,
-                    "quality": "%dp" % vh if vh else "HLS",
-                    "duration_s": dur_s,
-                    "is_live": False,
+                    "quality": ("LIVE %dp" % vh if vh else "LIVE") if vis_live else ("%dp" % vh if vh else "HLS"),
+                    "duration_s": 0 if vis_live else dur_s,
+                    "is_live": vis_live,
                 }
-            if v_u:
-                tok, port = PROXY.register({"mode": "hls", "hls_url": v_u, "ua": VOS_UA, "is_live": False})
-                return {"mode": "hls", "token": tok, "port": port, "quality": "%dp" % vh if vh else "HLS", "duration_s": dur_s, "is_live": False}
+            if v_u or vis_live:
+                tok, port = PROXY.register({"mode": "hls", "hls_url": v_u or vhls, "ua": VOS_UA, "is_live": vis_live})
+                return {"mode": "hls", "token": tok, "port": port, "quality": "LIVE" if vis_live else ("%dp" % vh if vh else "HLS"), "duration_s": 0 if vis_live else dur_s, "is_live": vis_live}
     except Exception:
         pass
 

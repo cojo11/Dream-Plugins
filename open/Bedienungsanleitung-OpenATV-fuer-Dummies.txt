@@ -1,67 +1,89 @@
-========================================================================
-   DMC - DreamMultiMediaCenter v2.9 · Open-Edition (OpenATV 7.5 / 8.0 / 8.1)
-   BESCHREIBUNG & BEDIENUNGSANLEITUNG "FUER DUMMIES" (.ipk)
-========================================================================
+DMC – DreamMultiMediaCenter v3.0 · Open-Edition (OpenATV 7.5, 8.0 & 8.1)
+Komplettbeschreibung & Bedienungsanleitung „für Dummies“ (.ipk)
+
 
 1. WAS IST DMC (OPEN-EDITION)?
-------------------------------
-DMC (DreamMultiMediaCenter) ist die Alles-in-einem-Medienzentrale fuer
-alle Enigma2-Boxen mit OpenATV 7.5, 8.0 und 8.1 (Python 3 - ARM64, ARM
-und MIPS). Du installierst nur EINE einzige .ipk-Datei:
 
-1) TV:
-   * Mediatheken: ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF & SRF
-   * Filme & Comedy: Kostenlose Spielfilme (Netzkino) & Shows (MySpass)
-   * Regional / Doku: BR, WDR, NDR, SWR, MDR, HR, rbb, SR, DW & funk
-   * Gratis Live-TV (mit Live-EPG Jetzt & Danach):
-     Pluto TV DE (200+ Sender), Samsung TV Plus DE (220+ Sender) & Plex
-   * IPTV (Linea fest eingebaut): Eigene M3U-Listen & Xtream-Server fuer
-     Live-TV, Filme (VOD) & Serien inkl. EPG, RAM-Puffer, ExtePlayer3/
-     GStreamer, Aufnahmen & Timer
+DMC (DreamMultiMediaCenter) ist die Alles-in-einem-Medienzentrale für alle Enigma2-Boxen mit OpenATV 7.5, 8.0 und 8.1 (Python 3 – ARM64, ARM & MIPS).
 
-2) MUSIK (mit Hamburger-Hafen-Hintergrundbild statt Schwarzbild):
-   * Radio.de komplett wie auf der Webseite: Suche, Top 100, Podcasts,
-     Live Sport (1./2./3. Bundesliga & Fanradios), Regionen (16 Bundes-
-     laender), 170+ Musikrichtungen, 50+ Themen & Radio von A-Z
-   * ARD Audiothek (Hoerspiele, Krimis, Dokus) & Radio-Browser
+Du installierst nur EINE einzige .ipk-Datei – ohne Zusatzpakete – und hast alles übersichtlich in 4 Hauptkategorien unter einem Dach:
 
-3) SOCIAL MEDIA:
-   * YouTube (1080p Full-HD): Suche, Rubriken, MP4-Download auf HDD +
-     Konto-Anmeldung fuer eigene Abos per Handy-Code ganz ohne PC!
-   * Twitch (1080p60 Live): Suche, Top Deutsch, Top Weltweit & Top-25-
-     Spiele (direkt live ohne 30-Sekunden-Werbeblock)
+• TV
+  - Mediatheken: ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF & SRF (inkl. Rubriken, Sendung verpasst, A–Z & Suche)
+  - Filme & Comedy: Kostenlose Spielfilme bei Netzkino & MySpass komplett (167+ Shows A–Z, alle Staffeln, ganze Folgen, Clips & Suche)
+  - Regional / Doku: BR, WDR, NDR, SWR, MDR, HR, rbb, SR, DW & funk
+  - Gratis Live-TV (mit Live-EPG): Pluto TV Deutschland (200+ Sender), Samsung TV Plus Deutschland (220+ Sender) & Plex Free Live-TV (International) – jeweils mit Jetzt/Danach-EPG, Restlaufzeit & Fortschrittsbalken
+  - IPTV (Linea fest eingebaut): Eigene M3U-Listen & Xtream-Server für Live-TV, Filme (VOD) & Serien inkl. EPG, RAM-Puffer, GStreamer & ExtePlayer3 (5002), Aufnahmen & Timer
 
-4) PLUGINS:
-   * Movieplayer (Festplatte): Spielt deine Filme aus /media/hdd/movie/
-     ab - mit Weiterschauen, Cover- & Beschreibungs-Download & Papierkorb
-   * E2iPlayer: Startet einen installierten E2iPlayer direkt aus DMC
-     (fehlt er: Hinweis zur Feed-Installation)
+• Musik (mit eigenem 1080p Radio-Hintergrundbild „Hamburger Hafen“ statt Schwarzbild)
+  - Radio.de komplett wie auf der Webseite: Suche, Top 100 Sender, Podcasts (inkl. Suche & Folgen), Live Sport (1./2./3. Bundesliga, Konferenz & Fanradios), Sender aus deiner Region (Standort + alle 16 Bundesländer), über 170 Musikrichtungen, über 50 Themen & Radio von A–Z
+  - ARD Audiothek (Hörspiele, Krimis, Dokus) & Radio-Browser (Charts & Genres)
+
+• Social Media
+  - YouTube (stabil in 1080p Full-HD): Suche, Rubriken, direkter MP4-Download auf Festplatte + Konto-Anmeldung für eigene Abos per Handy-Code ganz ohne PC
+  - Twitch (1080p60 Live-Streams): Kanal-Suche, Top Live-Streams (Deutsch & Weltweit) & Top-25-Spiele – startet direkt im Live-Stream ohne 30-Sekunden-Werbeblock
+
+• Plugins
+  - Movieplayer (Festplatte): Spielt deine eigenen Aufnahmen & Filme aus /media/hdd/movie/ ab – inklusive Weiterschauen, Gesehen-Markierung, automatischem Nachladen von Film-Cover & Beschreibung, Löschen & Papierkorb leeren
+  - E2iPlayer: Startet einen auf der Box installierten E2iPlayer direkt aus DMC heraus (fehlt er auf der Box, erscheint ein freundlicher Hinweis)
+
+• Meins
+  - Deine gespeicherten Favoriten & „Zuletzt gesehen“ auf Knopfdruck
 
 
-2. INSTALLATION UNTER OPENATV (7.5 / 8.0 / 8.1)
------------------------------------------------
-1. Die .ipk-Datei per FTP (FileZilla / WinSCP) nach  /tmp  kopieren.
-2. Per Telnet/SSH (PuTTY, Benutzer: root) ausfuehren:
+2. ERSTINSTALLATION UNTER OPENATV (7.5 / 8.0 / 8.1) & ONLINE-UPDATE
 
-   opkg update
-   opkg install --force-reinstall /tmp/*.ipk
-   init 4 && sleep 2 && init 3
+1. Die .ipk-Datei per FTP (z. B. FileZilla oder WinSCP) auf den Receiver in den Ordner /tmp kopieren.
+2. Per Telnet/SSH (z. B. PuTTY, Benutzer: root) diese Befehle ausführen:
 
-3. Am TV oeffnen:  MENUE -> Erweiterungen -> DMC - DreamMultiMediaCenter v2.9
-   (oder direkt ueber die BLAU-Taste).
-4. Updates ab sofort direkt am TV ueber MENUE -> Autoupdate (Ja/Nein/Manuell)!
+opkg update
+opkg install --force-reinstall /tmp/*.ipk
+init 4 && sleep 2 && init 3
+
+3. Danach am TV öffnen über: MENÜ -> Erweiterungen -> DMC - DreamMultiMediaCenter v3.0 (oder direkt über die BLAU-Taste).
+4. Künftige Updates der Open-Edition bequem direkt am TV über MENÜ -> Online-Update / Autoupdate (Ja / Nein / Manuell) ausführen!
 
 
-3. WICHTIGSTE TASTEN
---------------------
-* OK            = Ordner oeffnen / Stream starten
-* MENUE         = Alle DMC-Einstellungen + 1-Klick GitHub-Online-Update
-* INFO (links)  = Hauptkategorien & Unterbereiche ein-/ausblenden
-* INFO (Mitte)  = Detail- & Live-EPG-Fenster (im Movieplayer: Film-Tools!)
-* GELB          = Suche   |   GRUEN = MP4-Download auf Festplatte
-* BLAU          = Favorit (*) bzw. im Movieplayer "Gesehen"-Haken
-* ROT / EXIT    = Zurueck bzw. DMC beenden
+3. ALLE TASTENBELEGUNGEN IM ÜBERBLICK
 
-* Flash-schonend: Alle EPG-Daten (Gzip-komprimiert) & Vorschaubilder
-  liegen komplett in /tmp (RAM) und muellen den Flash-Speicher nicht zu!
-========================================================================
+A) Hauptübersicht (TV, Musik, Social Media, Plugins)
+• Hoch / Runter: Navigieren  |  CH+ / CH- (Bouquet): Seitenweise blättern
+• Links / Rechts (< / >): Zwischen Kategorien (links) und Inhalt (Mitte) wechseln
+• OK: Bereich / Ordner öffnen oder Sendung / Live-TV / Radio / Podcast abspielen
+• MENÜ: Komplettes DMC-Einstellungsmenü öffnen:
+  - Autoupdate (Ja = automatisch / Nein = aus / Manuell = auf Rückfrage) + 1-Klick Online-Update-Prüfung über GitHub
+  - DMC direkt beim Enigma2-Start automatisch öffnen (Ja / Nein)
+  - Start-Kategorie beim Öffnen & Anzeige im Erweiterungsmenü (BLAU-Taste)
+  - Kategorien & Unterbereiche ein-/ausblenden & YouTube Max.-Auflösung (1080p / 720p)
+  - Aufnahme- & Download-Ordner, Timer-Manager, IPTV-Server, Wiedergabe-Engine (4097 / ExtePlayer3 5002), RAM-Puffer & /tmp-Cache leeren
+• INFO (links auf Kategorien): Hauptkategorien & einzelne Unterbereiche ein-/ausblenden (OK = an/aus, BLAU = alle einblenden, GRÜN oder EXIT = speichern)
+• INFO (Mitte auf Sendung): Großes Detail- & Live-EPG-Fenster öffnen
+• GELB: Globale Suche über alle Mediatheken & Netzkino
+• GRÜN: Sendung auf Festplatte (/media/hdd/movie/) herunterladen (sofern verfügbar)
+• BLAU: Als Favorit (*) speichern oder entfernen  |  ROT / EXIT: Zurück / Beenden
+
+B) Movieplayer (Plugins -> Movieplayer)
+• OK: Film abspielen (fragt bei angefangenen Filmen automatisch nach „Weiterschauen“!)
+• BLAU: Film als „Gesehen“ / „Ungesehen“ markieren
+• INFO (auf einem Film – oder über MENÜ -> Movieplayer): Film-Verwaltung öffnen (Cover & Beschreibung herunterladen, Papierkorb, Löschen, Ordner wechseln – mit automatischem Rücksprung nach /media/hdd/movie beim Beenden)
+
+C) Im Video- & Live-Player
+• OK: Infobar (Live-EPG Jetzt & Danach, Restlaufzeit, Fortschrittsbalken, Auflösung)
+• PLAY / PAUSE: Pause  |  1 / 3: ±15 Sek. (YT: ±10s)  |  4 / 6: ±1 Min.  |  7 / 9: ±5 Min.
+• AUDIO: Tonspur  |  GRÜN / SUBTITLE: Untertitel  |  INFO: Sendungsbeschreibung
+• EXIT / STOP / ROT: Beenden (Position wird automatisch fürs Weiterschauen gespeichert!)
+
+D) YouTube & Handy-Anmeldung (Social Media -> YouTube)
+• GRÜN: Video als MP4 inkl. Vorschaubild & Beschreibung auf /media/hdd/movie/ speichern
+• Eigene YouTube-Abos ganz ohne PC freischalten: In YouTube auf „Meine Abos & Konto“ -> „Mit Handy anmelden (TV-Code)“, am Handy  google.com/device  öffnen, Code eintippen & bestätigen!
+
+E) IPTV-Bereich (TV -> IPTV)
+• ROT: Server & M3U-Listen verwalten  |  OK: Live-TV, VOD oder Serie starten
+• INFO (links): Kategorien/Sender ausblenden  |  INFO (Mitte): Details & Timer
+• GELB: Suche  |  BLAU: Favorit  |  REC: Aufnehmen  |  TIMER: Timer-Manager  |  PVR: Aufnahmen
+
+
+4. GUT ZU WISSEN
+
+• 0 MB Flash-Verbrauch: Sämtliche EPG-Caches (Gzip-komprimiert) und Vorschaubilder/Senderlogos liegen komplett in /tmp (RAM).
+• OpenATV-Settings-Backup-kompatibel: Einstellungen, Favoriten, IPTV-Server und YouTube-Login liegen unter /etc/enigma2/ und bleiben bei Updates erhalten.

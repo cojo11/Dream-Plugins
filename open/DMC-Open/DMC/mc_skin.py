@@ -295,6 +295,7 @@ def build_player_skin():
 
     return """
     <screen name="LineaMCPlayerScreen" position="0,0" size="%d,%d" flags="wfNoBorder" backgroundColor="#FF000000">
+        <widget name="radio_bg" position="0,0" size="%d,%d" zPosition="-10" />
         <widget name="bar_top_bg" position="0,%d" size="%d,%d" backgroundColor="#0028343B" zPosition="0" />
         <widget name="ch_name" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00E5B243" backgroundColor="#0028343B" valign="center" transparent="1" zPosition="2" />
         <widget name="bar_line" position="0,%d" size="%d,2" backgroundColor="#0041535C" zPosition="2" />
@@ -323,6 +324,7 @@ def build_player_skin():
         <widget name="dl_info" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00E5B243" backgroundColor="#100B0E11" halign="right" valign="center" transparent="1" />
     </screen>
     """ % (
+        w, h,
         w, h,
         top_tab_y, top_tab_w, top_tab_h,
         sx(16), top_tab_y, sx(820), top_tab_h, sf(29),

@@ -5,6 +5,7 @@ im Shadow-WQHD-Design (ARD, ZDF, 3sat, ARTE, Netzkino, MySpass, KiKA, Phoenix, O
 """
 from __future__ import division
 import os
+import struct
 import threading
 import time
 
@@ -80,6 +81,90 @@ def run_ui(fn, *args, **kwargs):
 
 def make_timer():
     return eTimer()
+
+
+_SAPP_TUNED = False
+
+
+def best_open_service_id():
+    global _SAPP_TUNED
+    if os.path.exists("/usr/bin/exteplayer3") and os.path.exists("/usr/lib/enigma2/python/Plugins/SystemPlugins/ServiceApp"):
+        if not _SAPP_TUNED:
+            _SAPP_TUNED = True
+            try:
+                from Components.config import config
+                sa = getattr(config.plugins, "serviceapp", None)
+                if sa is not None:
+                    candidates = [
+                        getattr(getattr(sa, "exteplayer3", None), "serviceexteplayer3", None),
+                        getattr(getattr(sa, "servicemp3", None), "exteplayer3", None),
+                        getattr(sa, "serviceexteplayer3", None),
+                        getattr(sa, "servicemp3", None),
+                    ]
+                    for sect in candidates:
+                        if sect is not None:
+                            for opt_nm in ("aac_swdecoding", "downmix"):
+                                opt = getattr(sect, opt_nm, None)
+                                if opt is not None and not opt.value:
+                                    opt.value = True
+                                    opt.changed()
+            except Exception:
+                pass
+        return 5002
+    return 4097
+
+
+def is_hevc_local_file(path):
+    """Erkennt in < 5 ms anhand des MKV/MP4-Headers, ob eine lokale Datei H.265/HEVC-kodiert ist."""
+    if not path or not os.path.isfile(path):
+        return False
+    low = path.lower()
+    if low.endswith((".ts", ".m2ts")):
+        return False
+    try:
+        sz = os.path.getsize(path)
+        with open(path, "rb") as f:
+            head = f.read(524288)
+            if any(t in head for t in (b"V_MPEGH/ISO/HEVC", b"hvc1", b"hev1", b"hvcC")):
+                return True
+            if any(t in head for t in (b"V_MPEG4/ISO/AVC", b"avc1", b"avcC")):
+                return False
+            if head[4:8] in (b"ftyp", b"moov", b"mdat", b"free", b"wide"):
+                pos = 0
+                while pos + 8 <= sz:
+                    f.seek(pos)
+                    hdr = f.read(16)
+                    if len(hdr) < 8:
+                        break
+                    bsz, btyp = struct.unpack(">I4s", hdr[:8])
+                    if bsz == 1 and len(hdr) >= 16:
+                        bsz = struct.unpack(">Q", hdr[8:16])[0]
+                    elif bsz == 0:
+                        bsz = sz - pos
+                    if bsz < 8:
+                        break
+                    if btyp == b"moov":
+                        chunk = f.read(min(bsz, 8 * 1024 * 1024))
+                        return any(t in chunk for t in (b"hvc1", b"hev1", b"hvcC"))
+                    pos += bsz
+    except Exception:
+        pass
+    return False
+
+
+def best_open_file_service_id(path=""):
+    """Auf Amlogic/OpenATV brauchen nur HEVC-MKV/MP4 den GstPlayer (5001, AMLV); H.264/sonstige laufen stabiler über ExtePlayer3 (5002)."""
+    if path and path.lower().endswith((".ts", ".m2ts")):
+        return 1
+    is_amlogic = os.path.exists("/sys/class/vdec/vdec_status")
+    if is_amlogic and path and is_hevc_local_file(path):
+        if (
+            os.path.exists("/usr/lib/enigma2/python/Plugins/SystemPlugins/ServiceApp")
+            and (os.path.exists("/usr/bin/gstplayer2") or os.path.exists("/usr/bin/gstplayer"))
+        ):
+            return 5001
+        return 4097
+    return best_open_service_id()
 
 
 _UPDATE_CHECKED_SESSION = False
@@ -465,11 +550,6 @@ class LineaMCPlayerScreen(
     def __init__(self, session, item, on_close_cb=None, resume_sec=0):
         self.skin = mc_skin.build_player_skin()
         Screen.__init__(self, session)
-        InfoBarBase.__init__(self, steal_current_service=True)
-        InfoBarSeek.__init__(self)
-        InfoBarAudioSelection.__init__(self)
-        InfoBarSubtitleSupport.__init__(self)
-        InfoBarNotifications.__init__(self)
 
         self.item = item or {}
         self.on_close_cb = on_close_cb
@@ -498,14 +578,31 @@ class LineaMCPlayerScreen(
         self._pos_tick_cnt = 0
         self._logo_url = ""
 
+        self["radio_bg"] = Pixmap()
         for wname in self._OSD_WIDGETS:
             self[wname] = Pixmap() if wname == "player_logo" else Label("")
+
+        self.bg_picload = ePicLoad()
+        self._bg_pic_conn = connect_picload(self.bg_picload, self._on_radio_bg_decoded)
+
+        self.hide_timer = make_timer()
+        self._hide_conn = connect_timer(self.hide_timer, self._hide_osd)
+        self.tick_timer = make_timer()
+        self._tick_conn = connect_timer(self.tick_timer, self._tick)
+        self.radio_mvi_timer = make_timer()
+        self._radio_mvi_conn = connect_timer(self.radio_mvi_timer, self._show_radio_backdrop)
+
+        InfoBarBase.__init__(self, steal_current_service=True)
+        InfoBarSeek.__init__(self)
+        InfoBarAudioSelection.__init__(self)
+        InfoBarSubtitleSupport.__init__(self)
+        InfoBarNotifications.__init__(self)
 
         self.picload = ePicLoad()
         self._pic_conn = connect_picload(self.picload, self._on_logo_decoded)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfoActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions"],
             {
                 "ok": self.toggle_osd,
                 "cancel": self.exit_player,
@@ -524,7 +621,7 @@ class LineaMCPlayerScreen(
                 "subtitleSelection": self.toggle_subtitles,
                 "audioSelection": self.audioSelection,
                 "info": self.show_detail,
-                "showEventInfo": self.show_detail,
+                "EPGPressed": self.show_detail,
             },
             -2,
         )
@@ -541,24 +638,16 @@ class LineaMCPlayerScreen(
             -3,
         )
 
-        self.__ev_tracker = ServiceEventTracker(
-            screen=self,
-            eventmap={
-                iPlayableService.evStart: self._on_ev_start,
-                iPlayableService.evUpdatedInfo: self._on_ev_updated_info,
-                iPlayableService.evSeekableStatusChanged: self._on_seekable_changed,
-                iPlayableService.evVideoSizeChanged: self._on_video_size,
-                iPlayableService.evSubtitleListChanged: self._apply_subtitles,
-                iPlayableService.evEOF: self._on_eof,
-            },
-        )
-
-        self.hide_timer = make_timer()
-        self._hide_conn = connect_timer(self.hide_timer, self._hide_osd)
-        self.tick_timer = make_timer()
-        self._tick_conn = connect_timer(self.tick_timer, self._tick)
-        self.radio_mvi_timer = make_timer()
-        self._radio_mvi_conn = connect_timer(self.radio_mvi_timer, show_radio_mvi)
+        _ev_map = {
+            iPlayableService.evStart: self._on_ev_start,
+            iPlayableService.evUpdatedInfo: self._on_ev_updated_info,
+            iPlayableService.evSeekableStatusChanged: self._on_seekable_changed,
+            iPlayableService.evVideoSizeChanged: self._on_video_size,
+            iPlayableService.evEOF: self._on_eof,
+        }
+        if hasattr(iPlayableService, "evSubtitleListChanged"):
+            _ev_map[iPlayableService.evSubtitleListChanged] = self._apply_subtitles
+        self.__ev_tracker = ServiceEventTracker(screen=self, eventmap=_ev_map)
 
         self.onLayoutFinish.append(self._on_ready)
         self.onClose.append(self._cleanup)
@@ -590,29 +679,66 @@ class LineaMCPlayerScreen(
             self["epg_next_title"].setText(nxt_line)
         else:
             self["epg_next_title"].setText(mc_store.u8((it.get("plot") or "").replace("\n", " ")[:95]))
+        url = mc_store.u8(it.get("url") or "")
+        sid = best_open_file_service_id(url) if (url.startswith("/") and not it.get("is_audio")) else best_open_service_id()
         self["portal_info"].setText(mc_store.u8(it.get("cat_name") or "MediaCenter"))
-        self["ch_res"].setText("4097 · Stream")
+        if sid == 5001:
+            self["ch_res"].setText("5001 · GstPlayer (HEVC)")
+        elif sid == 5002:
+            self["ch_res"].setText("5002 · ExtePlayer3")
+        elif sid == 1:
+            self["ch_res"].setText("1:0:0 · DVB-TS")
+        else:
+            self["ch_res"].setText("4097 · Stream")
         self["sub_badge"].setText("UT: Aus")
         self._update_dl_badge()
         self._load_logo(it.get("logo") or "")
         self.show_osd()
 
-        url = mc_store.u8(it.get("url") or "")
         try:
             if it.get("is_audio"):
                 try:
                     self.session.nav.stopService()
                 except Exception:
                     pass
-                show_radio_mvi()
-            ref = eServiceReference(4097, 0, url)
+                self._show_radio_backdrop()
+            else:
+                try:
+                    self["radio_bg"].hide()
+                except Exception:
+                    pass
+            low_u = url.lower()
+            if url.startswith("/") and (low_u.endswith(".ts") or low_u.endswith(".m2ts")):
+                ref = eServiceReference("1:0:0:0:0:0:0:0:0:0:" + url.replace(":", "%3a"))
+            else:
+                ref = eServiceReference(sid, 0, url)
             ref.setName(mc_store.u8(it.get("name") or "Video"))
             self.session.nav.playService(ref)
             if it.get("is_audio"):
-                self.radio_mvi_timer.start(500, True)
+                self.radio_mvi_timer.start(400, True)
         except Exception as e:
             self["epg_now_title"].setText("Fehler: %s" % e)
         mc_store.remember_recent(it)
+
+    def _show_radio_backdrop(self):
+        show_radio_mvi()
+        bg_jpg = os.path.join(PLUGIN_DIR, "radio_bg.jpg")
+        if os.path.isfile(bg_jpg) and self["radio_bg"].instance is not None:
+            try:
+                self["radio_bg"].show()
+                sz = self["radio_bg"].instance.size()
+                self.bg_picload.setPara((sz.width(), sz.height(), 1, 1, False, 1, "#00000000"))
+                self.bg_picload.startDecode(mc_store.u8(bg_jpg))
+            except Exception:
+                pass
+
+    def _on_radio_bg_decoded(self, picInfo=None):
+        try:
+            ptr = self.bg_picload.getData()
+            if ptr is not None:
+                _set_widget_pixmap(self["radio_bg"], ptr)
+        except Exception:
+            pass
 
     def _load_logo(self, url):
         if not url or url == self._logo_url:
@@ -758,49 +884,8 @@ class LineaMCPlayerScreen(
         return v_frames, v_pts, pcr_pts
 
     def _check_vdec_freeze(self):
-        try:
-            if self.item.get("is_audio") or self.item.get("is_live"):
-                return
-            now = time.time()
-            if (
-                self.is_paused
-                or self._pending_resume_sec > 0
-                or self._resume_verify_ticks > 0
-                or now < self._seek_grace_until
-                or now < self._vdec_recover_until
-                or self._last_pos < 3
-            ):
-                self._vdec_stuck_ticks = 0
-                self._vdec_last_pcr = -1
-                return
-            v_frames, v_pts, pcr_pts = self._read_vdec_sample()
-            if pcr_pts < 0 or (v_frames < 0 and not v_pts):
-                return
-            same_video = ((v_frames >= 0 and v_frames == self._vdec_last_frames) and (not v_pts or v_pts == self._vdec_last_pts))
-            if v_frames < 0 and v_pts:
-                same_video = (v_pts == self._vdec_last_pts)
-            pcr_moving = (self._vdec_last_pcr >= 0 and abs(pcr_pts - self._vdec_last_pcr) >= 22500)
-            self._vdec_last_frames = v_frames
-            self._vdec_last_pts = v_pts
-            self._vdec_last_pcr = pcr_pts
-            if same_video and pcr_moving:
-                self._vdec_stuck_ticks += 1
-                if self._vdec_stuck_ticks >= 3:
-                    self._vdec_stuck_ticks = 0
-                    self._vdec_recover_until = now + 12.0
-                    self._vdec_last_pcr = -1
-                    cur_pos = int(self._last_pos or 0)
-                    if abs(cur_pos - self._vdec_stuck_pos) <= 12 and (now - self._vdec_stuck_at) <= 45.0:
-                        self._vdec_stuck_pos = -999
-                        self.seek_rel(6)
-                    else:
-                        self._vdec_stuck_pos = cur_pos
-                        self._vdec_stuck_at = now
-                        self.seek_rel(-5)
-            else:
-                self._vdec_stuck_ticks = 0
-        except Exception:
-            pass
+        # Nur fuer DreamOS relevant; unter OpenATV nicht ausfuehren (verhindert Fehl-Seeks).
+        return
 
     def _try_apply_resume(self):
         if self._pending_resume_sec <= 0:
@@ -896,7 +981,7 @@ class LineaMCPlayerScreen(
 
     def _on_ev_start(self):
         if self.item.get("is_audio"):
-            show_radio_mvi()
+            self._show_radio_backdrop()
         self._apply_subtitles()
         self._on_video_size()
 
@@ -940,12 +1025,19 @@ class LineaMCPlayerScreen(
             sub = self.getCurrentServiceSubtitle()
             if not sub:
                 return
-            cnt = sub.getNumberOfSubtitleTracks() or 0
-            if not self.subs_on or cnt <= 0:
-                self.setSubtitlesEnable(False)
-            else:
-                self.selected_subtitle = 0
-                self.setSubtitlesEnable(True)
+            if hasattr(self, "setSubtitlesEnable"):
+                cnt = sub.getNumberOfSubtitleTracks() or 0
+                if not self.subs_on or cnt <= 0:
+                    self.setSubtitlesEnable(False)
+                else:
+                    self.selected_subtitle = 0
+                    self.setSubtitlesEnable(True)
+            elif hasattr(self, "enableSubtitle"):
+                slist = sub.getSubtitleList() if hasattr(sub, "getSubtitleList") else []
+                if not self.subs_on or not slist:
+                    self.enableSubtitle(None)
+                else:
+                    self.enableSubtitle(slist[0])
         except Exception:
             pass
 
@@ -956,18 +1048,23 @@ class LineaMCPlayerScreen(
         self.show_osd()
 
     def lockShow(self):
-        self._show_locked += 1
+        self._show_locked = getattr(self, "_show_locked", 0) + 1
         self.show_osd()
         try:
-            self.hide_timer.stop()
+            if hasattr(self, "hide_timer"):
+                self.hide_timer.stop()
         except Exception:
             pass
 
     def unlockShow(self):
-        self._show_locked = max(0, self._show_locked - 1)
-        if self._show_locked == 0 and self.osd_visible:
-            self.hide_timer.stop()
-            self.hide_timer.start(5000, True)
+        self._show_locked = max(0, getattr(self, "_show_locked", 0) - 1)
+        if self._show_locked == 0 and getattr(self, "osd_visible", True):
+            try:
+                if hasattr(self, "hide_timer"):
+                    self.hide_timer.stop()
+                    self.hide_timer.start(5000, True)
+            except Exception:
+                pass
 
     def doShow(self):
         self.show_osd()
@@ -1110,12 +1207,12 @@ class LineaMCDetailScreen(Screen):
         self._clock_conn = connect_timer(self.clock_timer, self._tick_clock)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "InfobarActions", "InfobarEPGActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "InfobarActions", "InfoActions", "InfobarEPGActions"],
             {
                 "ok": self.close,
                 "cancel": self.close,
                 "info": self.close,
-                "showEventInfo": self.close,
+                "EPGPressed": self.close,
                 "green": self._do_dl,
                 "blue": self._toggle_fav,
                 "up": self["body"].pageUp,
@@ -1129,6 +1226,7 @@ class LineaMCDetailScreen(Screen):
         self.onClose.append(self._on_close)
 
     def _on_ready(self):
+        iptv_aufnahmen.reset_browse_dir()
         self._tick_clock()
         self.clock_timer.start(1000, False)
         self._set_rating(self.item.get("rating") or 0)
@@ -1382,25 +1480,25 @@ class DMCSettingsScreen(Screen):
         rows = []
         if self._in_movies:
             rows.append({"label": "── MOVIEPLAYER ──", "is_header": True})
-            rows.append({"label": "▸ Movieplayer: Film löschen / Cover & Beschreibung / Papierkorb …", "act": "movie_tools"})
+            rows.append({"label": "» Movieplayer: Film löschen / Cover & Beschreibung / Papierkorb …", "act": "movie_tools"})
 
         rows.extend([
             {"label": "── ONLINE-UPDATE & VERSION ──", "is_header": True},
             {"label": "Autoupdate   ·   %s" % au_lbl, "act": "autoupdate_mode"},
-            {"label": "▸ Jetzt auf DMC-Update prüfen (installiert: v%s) …" % mc_store.u8(mc_store.DMC_VERSION), "act": "check_update"},
+            {"label": "» Jetzt auf DMC-Update prüfen (installiert: v%s) …" % mc_store.u8(mc_store.DMC_VERSION), "act": "check_update"},
             {"label": "── ALLGEMEIN & STARTVERHALTEN ──", "is_header": True},
             {"label": "DMC direkt beim Enigma2-Start öffnen   ·   %s" % ("Ja" if boot_on else "Nein"), "act": "boot_open"},
             {"label": "Start-Kategorie beim Öffnen   ·   %s" % start_lbl, "act": "start_cat"},
             {"label": "Im Erweiterungsmenü (BLAU-Taste) zeigen   ·   %s" % ("Ja (nach Neustart)" if ext_on else "Nein (nach Neustart)"), "act": "ext_menu"},
-            {"label": "▸ Kategorien & Bereiche ein- / ausblenden …", "act": "cats"},
+            {"label": "» Kategorien & Bereiche ein- / ausblenden …", "act": "cats"},
             {"label": "YouTube Max. Videoqualität   ·   %s" % ("1080p Full-HD" if yt_h >= 1080 else "720p HD"), "act": "yt_max_h"},
             {"label": "── AUFNAHMEN, DOWNLOADS & SPEICHER ──", "is_header": True},
             {"label": "Aufnahme- & Download-Ordner   ·   %s" % rec_dir, "act": "rec_dir"},
-            {"label": "▸ Aufnahme- & Timer-Manager (%d aktiv · %d Timer) …" % (act_c, tm_c), "act": "rec_mgr"},
+            {"label": "» Aufnahme- & Timer-Manager (%d aktiv · %d Timer) …" % (act_c, tm_c), "act": "rec_mgr"},
             {"label": "Timer Vorlauf / Nachlauf   ·   %d / %d Min." % (pre_m, post_m), "act": "timer_pad"},
             {"label": "Temporären Cache (/tmp: Bilder & EPG) leeren   ·   %d Dateien (%.1f MB)" % (c_cnt, c_mb), "act": "clear_cache"},
             {"label": "── PLAYER & IPTV (LINEA) ──", "is_header": True},
-            {"label": "▸ IPTV Server & M3U-Listen verwalten (%d gespeichert) …" % len(iptv_speicher.servers_all()), "act": "servers"},
+            {"label": "» IPTV Server & M3U-Listen verwalten (%d gespeichert) …" % len(iptv_speicher.servers_all()), "act": "servers"},
             {"label": "Stream RAM-Puffer   ·   %s" % buf_lbl, "act": "buffer"},
             {"label": "IPTV Wiedergabe-Engine   ·   %s" % eng_lbl, "act": "engine"},
             {"label": "HLS Audio/Video-Sync via FFmpeg   ·   %s" % ("Ja" if ist.get("hls_ffmpeg", True) else "Nein"), "act": "hls_ffmpeg"},
@@ -1431,7 +1529,7 @@ class DMCSettingsScreen(Screen):
                 ("Ja  (beim Öffnen automatisch prüfen & installieren)", "yes"),
                 ("Nein  (kein automatisches Update)", "no"),
                 ("Manuell  (nur auf Rückfrage / manuell installieren)", "manual"),
-                ("▸ Jetzt sofort auf Update prüfen …", "__CHECK_NOW__"),
+                ("» Jetzt sofort auf Update prüfen …", "__CHECK_NOW__"),
             ]
             def _picked_au(sel):
                 if not sel:
@@ -1638,14 +1736,14 @@ class LineaMCMainScreen(Screen):
         self._det_conn = connect_timer(self.det_timer, self._load_detail)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfobarEPGActions", "MenuActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfoActions", "InfobarEPGActions", "MenuActions"],
             {
                 "up": self.move_up,
                 "down": self.move_down,
-                "upRepeated": self.move_up,
-                "downRepeated": self.move_down,
                 "left": self.move_left,
                 "right": self.move_right,
+                "chplus": self.page_up,
+                "chminus": self.page_down,
                 "nextBouquet": self.page_up,
                 "prevBouquet": self.page_down,
                 "ok": self.press_ok,
@@ -1655,7 +1753,7 @@ class LineaMCMainScreen(Screen):
                 "yellow": self.open_search,
                 "blue": self.press_blue,
                 "info": self.open_info,
-                "showEventInfo": self.open_info,
+                "EPGPressed": self.open_info,
                 "menu": self.open_menu,
             },
             -2,
@@ -1665,6 +1763,7 @@ class LineaMCMainScreen(Screen):
         self.onClose.append(self._on_close)
 
     def _on_ready(self):
+        iptv_aufnahmen.reset_browse_dir()
         self._tick_clock()
         self.clock_timer.start(1000, False)
         self._build_portals()
@@ -1695,6 +1794,7 @@ class LineaMCMainScreen(Screen):
                 run_online_update_flow(self.session, silent_if_current=True, auto_install=False)
 
     def _on_close(self):
+        iptv_aufnahmen.reset_browse_dir()
         try:
             self.clock_timer.stop()
             self.det_timer.stop()
@@ -1837,6 +1937,7 @@ class LineaMCMainScreen(Screen):
         row = rows[idx]
         if row.get("is_header") or not row.get("pid"):
             return
+        iptv_aufnahmen.reset_browse_dir()
         self.active_portal_row = idx
         self["portal_list"].set_active_index(idx)
         pid = row["pid"]
@@ -1907,7 +2008,7 @@ class LineaMCMainScreen(Screen):
             if it.get("is_back"):
                 pref = "↩ "
             elif it.get("is_folder"):
-                pref = "▸ "
+                pref = "» "
             elif it.get("mc_kind") == "hdd_movie":
                 rsec = iptv_res.get(iptv_speicher.watch_key(it), 0)
                 if rsec >= 15:
@@ -2128,7 +2229,14 @@ class LineaMCMainScreen(Screen):
         self._schedule_detail()
 
     def press_back(self):
+        if self._is_movies_view() and iptv_aufnahmen.is_nondefault_browse_dir():
+            iptv_aufnahmen.reset_browse_dir()
+            self._logo_url = ""
+            _set_widget_pixmap(self["logo"], None)
+            self._reload_hdd_movies()
+            return
         if self.nav_stack:
+            iptv_aufnahmen.reset_browse_dir()
             prev_title, prev_items, prev_idx = self.nav_stack.pop()
             self.entries = prev_items
             self["col2_title"].setText(prev_title)
@@ -2139,11 +2247,18 @@ class LineaMCMainScreen(Screen):
 
     def press_exit(self):
         if self.focus_col == 1:
+            if self._is_movies_view() and iptv_aufnahmen.is_nondefault_browse_dir():
+                iptv_aufnahmen.reset_browse_dir()
+                self._logo_url = ""
+                _set_widget_pixmap(self["logo"], None)
+                self._reload_hdd_movies()
+                return
             if self.nav_stack:
                 self.press_back()
                 return
             self._set_focus_col(0)
             return
+        iptv_aufnahmen.reset_browse_dir()
         self.close()
 
     def press_download(self):
@@ -2358,16 +2473,30 @@ class LineaMCMainScreen(Screen):
                 break
         srv = iptv_speicher.server_active()
         mb = int(iptv_speicher.get_settings().get("buffer_mb", 4))
+        movie_dir = os.path.dirname(mc_store.to_unicode(it.get("url") or ""))
+        was_nondefault = iptv_aufnahmen.is_nondefault_browse_dir() or iptv_aufnahmen.is_nondefault_browse_dir(movie_dir)
+
+        def _after_hdd_play(*_args):
+            if was_nondefault or iptv_aufnahmen.is_nondefault_browse_dir():
+                iptv_aufnahmen.reset_browse_dir()
+                self._logo_url = ""
+                _set_widget_pixmap(self["logo"], None)
+                self._build_portals()
+                self._reload_hdd_movies()
+                return
+            self._after_play()
+
+        live_cb = None if was_nondefault else (lambda: run_ui(self._refresh_item_rows))
 
         def _launch(rsec):
             self.session.openWithCallback(
-                self._after_play,
+                _after_hdd_play,
                 iptv_plugin.LineaPlayerScreen,
                 movies,
                 idx,
                 srv,
                 mb,
-                lambda: run_ui(self._refresh_item_rows),
+                live_cb,
                 resume_sec=rsec,
             )
 
