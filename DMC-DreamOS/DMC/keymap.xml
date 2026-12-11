@@ -1,0 +1,9 @@
+<keymap>
+    <map context="LineaRecActions">
+        <key id="KEY_RECORD" mapto="rec" flags="b" />
+        <key id="KEY_RECORD" mapto="rec" flags="l" />
+        <key id="KEY_TIME" mapto="timers" flags="m" />
+        <key id="KEY_PVR" mapto="pvr" flags="m" />
+        <key id="KEY_VIDEO" mapto="pvr" flags="m" />
+    </map>
+</keymap>
