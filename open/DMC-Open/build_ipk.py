@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(BASE, "DMC")
-OUT_IPK = r"C:\Users\MyPC\Desktop\DMC\Dreambox\enigma2-plugin-extensions-dmc_3.3_all.ipk"
+OUT_IPK = r"C:\Users\MyPC\Desktop\DMC\Dreambox\enigma2-plugin-extensions-dmc_3.4_all.ipk"
 PLUG_DST = "usr/lib/enigma2/python/Plugins/Extensions/DMC"
 
 
@@ -117,7 +117,7 @@ def main():
 
     control = (
         "Package: enigma2-plugin-extensions-dmc\n"
-        "Version: 3.3\n"
+        "Version: 3.4\n"
         "Architecture: all\n"
         "Section: multimedia\n"
         "Priority: optional\n"
@@ -126,7 +126,7 @@ def main():
         "Homepage: https://www.boxpirates.to\n"
         "Depends: enigma2, python3-core, ffmpeg\n"
         "Recommends: exteplayer3, enigma2-plugin-systemplugins-serviceapp, python3-json, python3-compression, python3-html, python3-xml, python3-urllib3, python3-pillow, python3-twisted-core, python3-twisted-web, python3-cryptography, ca-certificates, gstreamer1.0-plugins-bad-hls, gstreamer1.0-plugins-bad-mpegtsdemux, gstreamer1.0-plugins-bad-faad, gstreamer1.0-plugins-good-souphttpsrc, gstreamer1.0-plugins-good-isomp4, showiframe\n"
-        "Description: DMC - DreamMultiMediaCenter v3.3 (OpenATV 7.5 / 8.0 / 8.1)\n"
+        "Description: DMC - DreamMultiMediaCenter v3.4 (OpenATV 7.5 / 8.0 / 8.1)\n"
         " Mediatheken (ARD, ZDF, 3sat, ARTE, ORF, SRF, rbb, SR), YouTube 1080p, Twitch, Pluto/Samsung/Plex EPG, Radio.de, IPTV, Movieplayer & E2iPlayer-Start\n"
     )
     postinst = (

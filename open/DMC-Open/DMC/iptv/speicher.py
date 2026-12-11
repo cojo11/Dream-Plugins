@@ -52,6 +52,7 @@ DEFAULT_SETTINGS = {
     "rec_dir": "/media/hdd/movie",
     "timer_pre_min": 2,
     "timer_post_min": 5,
+    "vod_sort": "added",
 }
 
 

@@ -1,5 +1,5 @@
 {
-  "version": "3.3",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.3_all.deb",
-  "changelog": "• YouTube-Turbostart & Live-Fix: Halbierte Startzeit bei langen 1080p60-Videos, sofortiger Segment-Start, automatischer Direkt-Fallback & sauberer 1080p/AAC-Einzelstream bei YouTube-Livestreams\n• Bluetooth-LE- & IR-Fernbedienungen: Volle Play/Pause- & Spultasten-Unterstützung für alle Fernbedienungen gleichzeitig"
+  "version": "3.4",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.4_all.deb",
+  "changelog": "• VOD- & Serien-Sortierung im IPTV (auf der GRÜN-Taste & in den Einstellungen): 1-Klick-Umschalten zwischen „Hinzugefügt (Neueste zuerst)“, „Alphabetisch (A–Z)“, „Z–A“ und „Server-Standard“\n• Neue Gesamtübersichten „★ Alle Filme“ & „★ Alle Serien“ für alle Neuerscheinungen auf einen Blick"
 }

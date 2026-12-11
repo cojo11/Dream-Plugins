@@ -1,5 +1,5 @@
 {
-  "version": "3.3",
-  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_3.3_all.ipk",
-  "changelog": "• YouTube-1080p60-Ruckelfix & Turbostart: Hardware-VP9/Matroska-Engine für butterweiche 60fps mit 0 Frame-Drops (<1s Startzeit), Direkt-Fallback & sauberer 1080p-Livestream\n• Bluetooth-LE- & IR-Fernbedienungen: Volle Play/Pause- & Spultasten-Unterstützung für alle Fernbedienungen gleichzeitig"
+  "version": "3.4",
+  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_3.4_all.ipk",
+  "changelog": "• VOD- & Serien-Sortierung im IPTV (auf der GRÜN-Taste & in den Einstellungen): 1-Klick-Umschalten zwischen „Hinzugefügt (Neueste zuerst)“, „Alphabetisch (A–Z)“, „Z–A“ und „Server-Standard“\n• Neue Gesamtübersichten „★ Alle Filme“ & „★ Alle Serien“ für alle Neuerscheinungen auf einen Blick"
 }

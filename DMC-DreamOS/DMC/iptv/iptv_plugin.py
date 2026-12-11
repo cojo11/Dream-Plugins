@@ -1549,6 +1549,8 @@ class LineaSeriesScreen(Screen):
 
     def _load_local_recordings(self, focus_col1=True, keep_idx=None):
         self.viewing_rec = True
+        self._cur_view_is_vod_series = False
+        self._cur_raw_vod_items = None
         self.search_filter = ""
         cur_dir = aufnahmen.get_browse_dir()
         movies = aufnahmen.scan_local_movies(cur_dir)
@@ -2223,6 +2225,7 @@ class LineaSettingsScreen(Screen):
         rows = [
             {"label": i18n.TU("set_servers") % len(speicher.servers_all()), "id": "servers"},
             {"label": i18n.TU("set_cats"), "id": "cats"},
+            {"label": "VOD & Serien Sortierung   ·   %s" % iptv_api.vod_sort_long(st.get("vod_sort", "added")), "id": "vod_sort"},
             {"label": i18n.TU("set_rec_mgr") % (act_c, tm_c), "id": "rec_mgr"},
             {"label": "%s   ·   %s" % (i18n.TU("set_rec_dir"), i18n.to_unicode(rec_dir)), "id": "rec_dir"},
             {"label": "%s   ·   %d / %d Min." % (i18n.TU("set_timer_pad"), pre_m, post_m), "id": "timer_pad"},
@@ -2299,6 +2302,16 @@ class LineaSettingsScreen(Screen):
                     if saved and self.on_reload_cb:
                         self.on_reload_cb(reparse_only=True)
                 self.session.openWithCallback(on_cats_done, LineaCatFilterScreen, self.srv, self.all_cats)
+        elif aid == "vod_sort":
+            def picked_sort(ch):
+                if ch:
+                    st = speicher.get_settings()
+                    st["vod_sort"] = ch[1]
+                    speicher.save_settings(st)
+                    self._render(keep=idx)
+                    if self.on_reload_cb:
+                        self.on_reload_cb(reparse_only=True)
+            self.session.openWithCallback(picked_sort, ChoiceBox, title="VOD & Serien Sortierung:", list=iptv_api.vod_sort_choices())
         elif aid == "buffer":
             opts = [
                 (i18n.T("buf_0"), 0),
@@ -2394,6 +2407,9 @@ class LineaMainScreen(Screen):
         self.cur_logo_url = ""
         self._load_seq = 0
         self.viewing_rec = False
+        self._cur_view_is_vod_series = False
+        self._cur_view_base_title = ""
+        self._cur_raw_vod_items = None
 
         self["brand"] = Label(i18n.T("app_name") + " v1.20")
         self["srv_badge"] = Label("")
@@ -2438,6 +2454,7 @@ class LineaMainScreen(Screen):
                 "ok": self.press_ok,
                 "cancel": self.press_exit,
                 "red": self.open_servers,
+                "green": self.cycle_vod_sort,
                 "menu": self.open_settings,
                 "yellow": self.open_search,
                 "blue": self.press_blue,
@@ -2505,7 +2522,6 @@ class LineaMainScreen(Screen):
             self["srv_badge"].setText("")
         self._tick_clock()
         self["key_red"].setText(i18n.T("btn_server"))
-        self["key_green"].setText("")
         self["key_yellow"].setText(i18n.T("btn_search"))
 
     def _show_empty_welcome(self):
@@ -2572,6 +2588,9 @@ class LineaMainScreen(Screen):
                 start_row = 1 if len(rows_now) > 1 and rows_now[1].get("kind") == "all" else 0
                 if self.start_mode in ("vod", "series"):
                     for ri, rr in enumerate(rows_now):
+                        if rr.get("kind") == ("all_" + self.start_mode):
+                            start_row = ri
+                            break
                         cobj = rr.get("cat")
                         if cobj and cobj.get("type") == self.start_mode:
                             start_row = ri
@@ -2629,6 +2648,12 @@ class LineaMainScreen(Screen):
             grp = by_type.get(tkey) or []
             if grp:
                 rows.append({"label": i18n.TU(header_key), "header": True, "kind": "hdr"})
+                if tkey == "vod" and len(grp) >= 2:
+                    tot_v = sum(len(c["items"]) for c in grp)
+                    rows.append({"label": "★ Alle Filme (%d)" % tot_v, "kind": "all_vod"})
+                elif tkey == "series" and len(grp) >= 2:
+                    tot_s = sum(len(c["items"]) for c in grp)
+                    rows.append({"label": "★ Alle Serien (%d)" % tot_s, "kind": "all_series"})
                 for c in grp:
                     rows.append({"label": "%s (%d)" % (c["name"], len(c["items"])), "kind": "cat", "cat": c})
 
@@ -2636,6 +2661,8 @@ class LineaMainScreen(Screen):
 
     def _apply_cat(self, cat_idx):
         self.viewing_rec = False
+        self._cur_view_is_vod_series = False
+        self._cur_raw_vod_items = None
         aufnahmen.reset_browse_dir()
         self.search_filter = ""
         rows = self["cat_list"].raw_items()
@@ -2651,12 +2678,33 @@ class LineaMainScreen(Screen):
 
         kind = entry.get("kind")
         default_keep = 0
+        sm = speicher.get_settings().get("vod_sort", "added")
         if kind == "all":
             items = []
             for c in self.visible_cats:
                 if c["type"] == "live":
                     items.extend(c["items"])
             self["col2_title"].setText("%s (%d)" % (i18n.T("all_channels"), len(items)))
+        elif kind == "all_vod":
+            raw_items = []
+            for c in self.visible_cats:
+                if c["type"] == "vod":
+                    raw_items.extend(c["items"])
+            self._cur_view_is_vod_series = True
+            self._cur_view_base_title = "Alle Filme"
+            self._cur_raw_vod_items = raw_items
+            items = iptv_api.sort_vod_series(raw_items, sm)
+            self["col2_title"].setText("Alle Filme (%d)  ·  %s" % (len(items), i18n.u8(iptv_api.vod_sort_short(sm))))
+        elif kind == "all_series":
+            raw_items = []
+            for c in self.visible_cats:
+                if c["type"] == "series":
+                    raw_items.extend(c["items"])
+            self._cur_view_is_vod_series = True
+            self._cur_view_base_title = "Alle Serien"
+            self._cur_raw_vod_items = raw_items
+            items = iptv_api.sort_vod_series(raw_items, sm)
+            self["col2_title"].setText("Alle Serien (%d)  ·  %s" % (len(items), i18n.u8(iptv_api.vod_sort_short(sm))))
         elif kind == "fav":
             items = speicher.favorites(self.srv)
             self["col2_title"].setText(i18n.T("favorites"))
@@ -2665,11 +2713,39 @@ class LineaMainScreen(Screen):
             self["col2_title"].setText(i18n.T("recent"))
         else:
             cat = entry["cat"]
-            items = list(cat["items"])
-            self["col2_title"].setText("%s (%d)" % (i18n.u8(cat["name"]), len(items)))
+            raw_items = list(cat["items"])
+            if cat.get("type") in ("vod", "series"):
+                self._cur_view_is_vod_series = True
+                self._cur_view_base_title = i18n.u8(cat["name"])
+                self._cur_raw_vod_items = raw_items
+                items = iptv_api.sort_vod_series(raw_items, sm)
+                self["col2_title"].setText("%s (%d)  ·  %s" % (self._cur_view_base_title, len(items), i18n.u8(iptv_api.vod_sort_short(sm))))
+            else:
+                items = raw_items
+                self["col2_title"].setText("%s (%d)" % (i18n.u8(cat["name"]), len(items)))
 
         self.channels = items
         self._refresh_channel_rows(keep_index_override=default_keep)
+        self._schedule_detail()
+
+    def cycle_vod_sort(self):
+        if not self._cur_view_is_vod_series or self._cur_raw_vod_items is None:
+            def picked_s(ch):
+                if ch:
+                    st2 = speicher.get_settings()
+                    st2["vod_sort"] = ch[1]
+                    speicher.save_settings(st2)
+            self.session.openWithCallback(picked_s, ChoiceBox, title="VOD & Serien Sortierung:", list=iptv_api.vod_sort_choices())
+            return
+        st = speicher.get_settings()
+        cur_m = st.get("vod_sort", "added")
+        order = iptv_api.VOD_SORT_ORDER
+        nxt_m = order[(order.index(cur_m) + 1) % len(order)] if cur_m in order else "added"
+        st["vod_sort"] = nxt_m
+        speicher.save_settings(st)
+        self.channels = iptv_api.sort_vod_series(self._cur_raw_vod_items, nxt_m)
+        self["col2_title"].setText("%s (%d)  ·  %s" % (self._cur_view_base_title, len(self.channels), i18n.u8(iptv_api.vod_sort_short(nxt_m))))
+        self._refresh_channel_rows(keep_index_override=0)
         self._schedule_detail()
 
     def _on_epg_progress(self, seq):
@@ -2702,6 +2778,11 @@ class LineaMainScreen(Screen):
         self._update_context_footer()
 
     def _update_context_footer(self):
+        if self._cur_view_is_vod_series:
+            sm = speicher.get_settings().get("vod_sort", "added")
+            self["key_green"].setText("Sort: " + i18n.u8(iptv_api.vod_sort_short(sm)))
+        else:
+            self["key_green"].setText("")
         cur = self["ch_list"].current_raw()
         ch = cur.get("ch") if cur else None
         if ch and ch.get("type") == "nav_dir":
@@ -2966,9 +3047,18 @@ class LineaMainScreen(Screen):
             elif kind == "recent":
                 chs = [x for x in speicher.recent_list(self.srv) if x.get("url")]
                 lbl = i18n.T("recent")
+            elif kind == "all_vod":
+                raw_v = []
+                for c in self.visible_cats:
+                    if c["type"] == "vod":
+                        raw_v.extend(c["items"])
+                chs = [x for x in iptv_api.sort_vod_series(raw_v) if x.get("url")]
+                lbl = "Alle Filme"
             elif kind == "cat" and entry.get("cat"):
-                chs = [x for x in entry["cat"]["items"] if x.get("url")]
-                lbl = entry["cat"]["name"]
+                cobj = entry["cat"]
+                src_items = iptv_api.sort_vod_series(cobj["items"]) if cobj.get("type") in ("vod", "series") else cobj["items"]
+                chs = [x for x in src_items if x.get("url")]
+                lbl = cobj["name"]
             else:
                 continue
             if not chs:
@@ -3103,8 +3193,18 @@ class LineaMainScreen(Screen):
                             seen.add(dk)
                             found.append(ch)
             self.viewing_rec = False
-            self.channels = found
-            self["col2_title"].setText(i18n.T("search_header") % (i18n.u8(q_u), len(found)))
+            has_vs = any(x.get("type") in ("vod", "series") for x in found)
+            self._cur_view_is_vod_series = has_vs
+            if has_vs:
+                sm = speicher.get_settings().get("vod_sort", "added")
+                self._cur_view_base_title = "Suche: %s" % i18n.u8(q_u)
+                self._cur_raw_vod_items = list(found)
+                self.channels = iptv_api.sort_vod_series(found, sm)
+                self["col2_title"].setText("%s (%d)  ·  %s" % (self._cur_view_base_title, len(found), i18n.u8(iptv_api.vod_sort_short(sm))))
+            else:
+                self._cur_raw_vod_items = None
+                self.channels = found
+                self["col2_title"].setText(i18n.T("search_header") % (i18n.u8(q_u), len(found)))
             self._refresh_channel_rows(keep_idx=0)
             self._set_focus_col(1 if found else 0)
             self._schedule_detail()
@@ -3124,6 +3224,8 @@ class LineaMainScreen(Screen):
 
     def _load_local_recordings(self, focus_col1=True, keep_idx=None):
         self.viewing_rec = True
+        self._cur_view_is_vod_series = False
+        self._cur_raw_vod_items = None
         self.search_filter = ""
         cur_dir = aufnahmen.get_browse_dir()
         movies = aufnahmen.scan_local_movies(cur_dir)

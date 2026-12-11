@@ -51,6 +51,7 @@ from . import fast_portale, mc_skin, mc_store, portale, smart_player, updater
 from .iptv import (
     aufnahmen as iptv_aufnahmen,
     i18n as iptv_i18n,
+    iptv_api,
     iptv_plugin,
     puffer as iptv_puffer,
     speicher as iptv_speicher,
@@ -1576,6 +1577,7 @@ class DMCSettingsScreen(Screen):
             {"label": "Temporären Cache (/tmp: Bilder & EPG) leeren   ·   %d Dateien (%.1f MB)" % (c_cnt, c_mb), "act": "clear_cache"},
             {"label": "── PLAYER & IPTV (LINEA) ──", "is_header": True},
             {"label": "» IPTV Server & M3U-Listen verwalten (%d gespeichert) …" % len(iptv_speicher.servers_all()), "act": "servers"},
+            {"label": "VOD & Serien Sortierung   ·   %s" % mc_store.u8(iptv_api.vod_sort_long(ist.get("vod_sort", "added"))), "act": "vod_sort"},
             {"label": "Stream RAM-Puffer   ·   %s" % buf_lbl, "act": "buffer"},
             {"label": "IPTV Wiedergabe-Engine   ·   %s" % eng_lbl, "act": "engine"},
             {"label": "HLS Audio/Video-Sync via FFmpeg   ·   %s" % ("Ja" if ist.get("hls_ffmpeg", True) else "Nein"), "act": "hls_ffmpeg"},
@@ -1665,6 +1667,14 @@ class DMCSettingsScreen(Screen):
                 self.session.openWithCallback(lambda *_a: self._render(keep=idx), DMCCatFilterScreen, portale.get_filterable_entries())
         elif act == "servers":
             self.session.open(iptv_plugin.LineaServerScreen, lambda *_a: self._render(keep=idx))
+        elif act == "vod_sort":
+            def _picked_vs(ch):
+                if ch:
+                    s = iptv_speicher.get_settings()
+                    s["vod_sort"] = ch[1]
+                    iptv_speicher.save_settings(s)
+                    self._render(keep=idx)
+            self.session.openWithCallback(_picked_vs, ChoiceBox, title="VOD & Serien Sortierung:", list=iptv_api.vod_sort_choices())
         elif act == "rec_mgr":
             self.session.openWithCallback(lambda *_a: self._render(keep=idx), iptv_plugin.LineaTimerManagerScreen)
         elif act == "rec_dir":
@@ -1862,11 +1872,13 @@ class DMCTextInfoScreen(Screen):
                 "YOUTUBE HANDY-LOGIN (SOCIAL MEDIA -> YOUTUBE)\n"
                 "• „Meine Abos & Konto“ -> „Mit Handy anmelden“, am Smartphone google.com/device öffnen und den TV-Code eingeben.\n\n"
                 "IPTV-BEREICH (TV -> IPTV)\n"
-                "• ROT: Server & M3U-Listen   |   GELB: Suche   |   BLAU: Favorit   |   REC: Aufnahme   |   TIMER: Timer-Manager"
+                "• ROT: Server & M3U-Listen   |   GRÜN (bei VOD/Serien): Sortierung (Hinzugefügt / A–Z / Z–A)   |   GELB: Suche   |   BLAU: Favorit   |   REC: Aufnahme"
             )
         elif tab == "changelog":
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
+                "VERSION 3.4\n"
+                "• VOD- & Serien-Sortierung im IPTV (auf der GRÜN-Taste & in den Einstellungen): Direktes Umschalten zwischen „Hinzugefügt (Neueste zuerst)“, „Alphabetisch (A–Z)“, „Z–A“ und „Server-Standard“ – inkl. Gesamtübersicht „★ Alle Filme“ & „★ Alle Serien“\n\n"
                 "VERSION 3.3\n"
                 "• YouTube-Turbostart, 1080p60-Ruckelfix & Live-Fix: Hardware-VP9/Matroska-Engine für butterweiche 60fps ohne Frame-Drops unter OpenATV, halbierte Startzeit (<1–4s), Direkt-Fallback & sauberer 1080p-Livestream\n\n"
                 "VERSION 3.2\n"

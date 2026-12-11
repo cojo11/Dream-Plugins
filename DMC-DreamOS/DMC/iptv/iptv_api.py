@@ -95,12 +95,107 @@ def _guess_type(url, group_title):
     return "live"
 
 
+VOD_SORT_ORDER = ("added", "az", "za", "default")
+_SORT_PREFIX_RE = re.compile(
+    r'^(?:\s*(?:\[[^\]]{1,10}\]|\([^\)]{1,6}\)|┃[^┃]{1,10}┃|\|[^\|]{1,10}\||'
+    r'(?:DE|GER|AT|CH|EN|US|UK|TR|NL|FR|IT|ES|PL|RU|AR|4K|UHD|FHD|HD|SD|HEVC|VIP|NEU|NEW)\s*[-|:•»]+\s*))+',
+    re.IGNORECASE,
+)
+_SORT_LEAD_SYM_RE = re.compile(r'^[\s"\'„“”«»•\*\#\-–—_:|\.]+')
+
+
+def _parse_ts(val):
+    if not val:
+        return 0
+    if isinstance(val, (int, float)):
+        return int(val)
+    s = i18n.to_unicode(val).strip()
+    if not s or s == "0":
+        return 0
+    try:
+        return int(float(s))
+    except Exception:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return int(calendar.timegm(time.strptime(s[:len(fmt) + 2].strip()[:19], fmt)))
+        except Exception:
+            pass
+    return 0
+
+
+def _norm_sort_text(txt):
+    u = i18n.to_unicode(txt or "").strip()
+    u = _SORT_LEAD_SYM_RE.sub("", u)
+    for src, dst in (("ä", "a"), ("ö", "o"), ("ü", "u"), ("Ä", "a"), ("Ö", "o"), ("Ü", "u"), ("ß", "ss")):
+        u = u.replace(src, dst)
+    return u.lower().strip()
+
+
+def _alpha_sort_key(item):
+    raw_nm = i18n.to_unicode(item.get("name") or "")
+    stripped = _SORT_PREFIX_RE.sub("", raw_nm).strip() or raw_nm
+    k1 = _norm_sort_text(stripped)
+    k2 = _norm_sort_text(raw_nm)
+    return (k1 or k2, k2)
+
+
+def vod_sort_short(mode):
+    m = mode if mode in VOD_SORT_ORDER else "added"
+    return {
+        "added": "Hinzugefügt",
+        "az": "A–Z",
+        "za": "Z–A",
+        "default": "Standard",
+    }[m]
+
+
+def vod_sort_long(mode):
+    m = mode if mode in VOD_SORT_ORDER else "added"
+    return {
+        "added": "Hinzugefügt (Neueste zuerst)",
+        "az": "Alphabetisch (A–Z)",
+        "za": "Alphabetisch (Z–A)",
+        "default": "Server-Reihenfolge (Standard)",
+    }[m]
+
+
+def vod_sort_choices():
+    return [(i18n.u8(vod_sort_long(m)), m) for m in VOD_SORT_ORDER]
+
+
+def sort_vod_series(items, mode=None):
+    lst = list(items or [])
+    if len(lst) <= 1:
+        return lst
+    m = mode or speicher.get_settings().get("vod_sort", "added")
+    if m not in VOD_SORT_ORDER:
+        m = "added"
+    if m == "added":
+        lst.sort(
+            key=lambda x: (
+                int(x.get("added_ts") or 0),
+                int(x.get("num_id") or 0),
+                int(x.get("orig_idx") or 0),
+            ),
+            reverse=True,
+        )
+    elif m == "az":
+        lst.sort(key=_alpha_sort_key)
+    elif m == "za":
+        lst.sort(key=_alpha_sort_key, reverse=True)
+    else:
+        lst.sort(key=lambda x: int(x.get("orig_idx") or 0))
+    return lst
+
+
 def parse_m3u(text):
     lines = text.splitlines()
     epg_urls = []
     cats_map = {}
     cats_order = []
     cur = None
+    orig_idx = 0
 
     for raw in lines:
         line = raw.strip()
@@ -142,6 +237,10 @@ def parse_m3u(text):
             cur["url"] = line
             t = _guess_type(line, cur["cat_name"])
             cur["type"] = t
+            cur["added_ts"] = 0
+            cur["num_id"] = 0
+            cur["orig_idx"] = orig_idx
+            orig_idx += 1
             ck = (t, cur["cat_name"])
             if ck not in cats_map:
                 cat_obj = {"id": "%s_%d" % (t, len(cats_order)), "name": cur["cat_name"], "type": t, "items": []}
@@ -220,7 +319,7 @@ def _load_xtream(srv):
             cat_obj = {"id": "vod_" + cid, "name": c.get("category_name", "Filme"), "type": "vod", "items": []}
             cmap[cid] = cat_obj
             out_cats.append(cat_obj)
-        for s in v_streams:
+        for v_idx, s in enumerate(v_streams):
             cid = str(s.get("category_id", ""))
             sid = str(s.get("stream_id", ""))
             if not sid:
@@ -238,6 +337,9 @@ def _load_xtream(srv):
                     "movie_id": sid,
                     "series_id": "",
                     "plot": "",
+                    "added_ts": _parse_ts(s.get("added") or s.get("last_modified")),
+                    "num_id": int(sid) if sid.isdigit() else 0,
+                    "orig_idx": v_idx,
                 })
     except Exception:
         pass
@@ -252,7 +354,7 @@ def _load_xtream(srv):
             cat_obj = {"id": "series_" + cid, "name": c.get("category_name", "Serien"), "type": "series", "items": []}
             cmap[cid] = cat_obj
             out_cats.append(cat_obj)
-        for s in s_list:
+        for s_idx, s in enumerate(s_list):
             cid = str(s.get("category_id", ""))
             ser_id = str(s.get("series_id", ""))
             if not ser_id:
@@ -269,6 +371,9 @@ def _load_xtream(srv):
                     "movie_id": "",
                     "series_id": ser_id,
                     "plot": s.get("plot") or "",
+                    "added_ts": _parse_ts(s.get("last_modified") or s.get("added") or s.get("releaseDate")),
+                    "num_id": int(ser_id) if ser_id.isdigit() else 0,
+                    "orig_idx": s_idx,
                 })
     except Exception:
         pass
