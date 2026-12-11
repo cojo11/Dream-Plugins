@@ -53,6 +53,7 @@ from . import aufnahmen
 
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EPG_STORE = iptv_api.EpgStore()
+mc_store.ensure_keymap_loaded()
 
 
 def run_ui(fn, *args, **kwargs):
@@ -553,11 +554,12 @@ class LineaPlayerScreen(
         self._player_pic_conn = connect_picload(self.player_picload, self._on_player_logo_decoded)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "MediaPlayerActions", "InfobarActions", "InfobarChannelSelection", "InfoActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions", "LineaRecActions"],
+            ["DMCPlayerActions", "OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "MediaPlayerActions", "InfobarActions", "InfobarChannelSelection", "InfoActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions", "LineaRecActions"],
             {
                 "ok": self.toggle_osd,
                 "cancel": self.exit_player,
                 "stop": self.exit_player,
+                "dmc_stop": self.exit_player,
                 "up": boundFunction(self.zap, -1),
                 "down": boundFunction(self.zap, 1),
                 "ChannelPlusPressed": self.open_channel_list,
@@ -570,11 +572,17 @@ class LineaPlayerScreen(
                 "right": self.seek_fwd,
                 "seekBack": boundFunction(self.seek_rel, -15),
                 "seekFwd": boundFunction(self.seek_rel, 30),
+                "dmc_rew": boundFunction(self.seek_rel, -15),
+                "dmc_ffwd": boundFunction(self.seek_rel, 30),
                 "seekBackManual": boundFunction(self.seek_rel, -60),
                 "seekFwdManual": boundFunction(self.seek_rel, 60),
+                "dmc_playpause": self.toggle_pause,
                 "pause": self.toggle_pause,
-                "play": self.resume_play,
+                "play": self.toggle_pause,
                 "playpauseService": self.toggle_pause,
+                "pauseService": self.toggle_pause,
+                "unpauseService": self.toggle_pause,
+                "unPauseService": self.resume_play,
                 "green": self.toggle_subtitles,
                 "yellow": self.switch_player_manual,
                 "subtitleSelection": self.toggle_subtitles,
@@ -1290,6 +1298,10 @@ class LineaPlayerScreen(
         )
 
     def toggle_pause(self):
+        now = time.time()
+        if now - getattr(self, "_last_pause_ts", 0.0) < 0.35:
+            return
+        self._last_pause_ts = now
         try:
             service = self.session.nav.getCurrentService()
             p = service and service.pause()

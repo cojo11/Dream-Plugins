@@ -6,4 +6,14 @@
         <key id="KEY_PVR" mapto="pvr" flags="m" />
         <key id="KEY_VIDEO" mapto="pvr" flags="m" />
     </map>
+    <map context="DMCPlayerActions">
+        <key id="KEY_PLAYPAUSE" mapto="dmc_playpause" flags="m" />
+        <key id="KEY_PAUSE" mapto="dmc_playpause" flags="m" />
+        <key id="KEY_PLAY" mapto="dmc_playpause" flags="m" />
+        <key id="KEY_STOP" mapto="dmc_stop" flags="m" />
+        <key id="KEY_REWIND" mapto="dmc_rew" flags="m" />
+        <key id="KEY_FASTFORWARD" mapto="dmc_ffwd" flags="m" />
+        <key id="KEY_PREVIOUSSONG" mapto="dmc_rew" flags="m" />
+        <key id="KEY_NEXTSONG" mapto="dmc_ffwd" flags="m" />
+    </map>
 </keymap>

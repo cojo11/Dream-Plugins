@@ -31,9 +31,24 @@ LEGACY_FLASH_CACHE_DIRS = (
     "/data/lineamediacenter",
     "/etc/enigma2/lineamediacenter",
 )
-DMC_VERSION = "3.1"
+DMC_VERSION = "3.2"
 DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
 _LOCK = threading.Lock()
+_KEYMAP_LOADED = False
+
+
+def ensure_keymap_loaded():
+    global _KEYMAP_LOADED
+    if _KEYMAP_LOADED:
+        return
+    _KEYMAP_LOADED = True
+    try:
+        from keymapparser import readKeymap
+        km_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "keymap.xml")
+        if os.path.isfile(km_file):
+            readKeymap(km_file)
+    except Exception:
+        pass
 
 
 def u8(val):

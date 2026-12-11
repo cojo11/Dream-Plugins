@@ -1,5 +1,5 @@
 {
-  "version": "3.1",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.1_all.deb",
-  "changelog": "• Smart-Auto-Player (2-Stufen-Autoerkennung): Prüft Datei- & Stream-Header (HLS/fMP4/MPEG-TS/MP4/MKV & H.264 vs. 4K-HEVC) und wählt automatisch den optimalen Player\n• Automatischer Player-Fallback bei Schwarzbild/Abbruch + RAM-Gedächtnis in /tmp + Direkt-Wechsel auf GELB mitten im Player\n• Movieplayer unterstützt jetzt 30 Video-/Containerformate inkl. 4K-HEVC/AAC-IPTV-.ts & Sat-DVB-.ts"
+  "version": "3.2",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.2_all.deb",
+  "changelog": "• Bluetooth-Fernbedienung & Play/Pause-Fix: Volle Unterstützung für die neue Dreambox Bluetooth-LE-Fernbedienung (KEY_PLAY / KEY_PLAYPAUSE / Spultasten) in Movieplayer, Mediatheken, YouTube & IPTV\n• Smart-Auto-Player (2-Stufen-Autoerkennung + Auto-Fallback + GELB-Direktwechsel) & 30 Videoformate im Movieplayer inkl. 4K-HEVC/AAC-IPTV-.ts & Sat-DVB-.ts"
 }

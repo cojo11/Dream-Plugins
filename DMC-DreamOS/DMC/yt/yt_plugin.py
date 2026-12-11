@@ -207,21 +207,28 @@ class DMCYTPlayerScreen(
         self._pic_conn = connect_picload(self.picload, self._on_logo_decoded)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions"],
+            ["DMCPlayerActions", "OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions"],
             {
                 "ok": self.toggle_osd,
                 "cancel": self.exit_player,
                 "stop": self.exit_player,
+                "dmc_stop": self.exit_player,
                 "red": self.exit_player,
                 "left": boundFunction(self.seek_rel, -15),
                 "right": boundFunction(self.seek_rel, 30),
                 "seekBack": boundFunction(self.seek_rel, -15),
                 "seekFwd": boundFunction(self.seek_rel, 30),
+                "dmc_rew": boundFunction(self.seek_rel, -15),
+                "dmc_ffwd": boundFunction(self.seek_rel, 30),
                 "seekBackManual": boundFunction(self.seek_rel, -60),
                 "seekFwdManual": boundFunction(self.seek_rel, 60),
+                "dmc_playpause": self.toggle_pause,
                 "pause": self.toggle_pause,
-                "play": self.resume_play,
+                "play": self.toggle_pause,
                 "playpauseService": self.toggle_pause,
+                "pauseService": self.toggle_pause,
+                "unpauseService": self.toggle_pause,
+                "unPauseService": self.resume_play,
                 "audioSelection": self.audioSelection,
                 "info": self.show_detail,
                 "showEventInfo": self.show_detail,
@@ -489,6 +496,10 @@ class DMCYTPlayerScreen(
         self.show_osd()
 
     def toggle_pause(self):
+        now = time.time()
+        if now - getattr(self, "_last_pause_ts", 0.0) < 0.35:
+            return
+        self._last_pause_ts = now
         try:
             service = self.session.nav.getCurrentService()
             p = service and service.pause()

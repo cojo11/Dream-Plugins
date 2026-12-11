@@ -59,6 +59,7 @@ from .iptv import (
 from .yt import yt_api, yt_plugin
 
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
+mc_store.ensure_keymap_loaded()
 
 
 def show_radio_mvi():
@@ -603,21 +604,28 @@ class LineaMCPlayerScreen(
         self._pic_conn = connect_picload(self.picload, self._on_logo_decoded)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfoActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions"],
+            ["DMCPlayerActions", "OkCancelActions", "DirectionActions", "ColorActions", "MediaPlayerActions", "InfobarActions", "InfoActions", "InfobarEPGActions", "InfobarSeekActions", "InfobarAudioSelectionActions", "InfobarSubtitleSelectionActions"],
             {
                 "ok": self.toggle_osd,
                 "cancel": self.exit_player,
                 "stop": self.exit_player,
+                "dmc_stop": self.exit_player,
                 "red": self.exit_player,
                 "left": boundFunction(self.seek_rel, -15),
                 "right": boundFunction(self.seek_rel, 30),
                 "seekBack": boundFunction(self.seek_rel, -15),
                 "seekFwd": boundFunction(self.seek_rel, 30),
+                "dmc_rew": boundFunction(self.seek_rel, -15),
+                "dmc_ffwd": boundFunction(self.seek_rel, 30),
                 "seekBackManual": boundFunction(self.seek_rel, -60),
                 "seekFwdManual": boundFunction(self.seek_rel, 60),
+                "dmc_playpause": self.toggle_pause,
                 "pause": self.toggle_pause,
-                "play": self.resume_play,
+                "play": self.toggle_pause,
                 "playpauseService": self.toggle_pause,
+                "pauseService": self.toggle_pause,
+                "unpauseService": self.toggle_pause,
+                "unPauseService": self.resume_play,
                 "green": self.toggle_subtitles,
                 "yellow": self.switch_player_manual,
                 "subtitleSelection": self.toggle_subtitles,
@@ -663,6 +671,7 @@ class LineaMCPlayerScreen(
 
     def _start_playback(self, keep_smart=False):
         it = self.item
+        self.is_paused = False
         self._pending_resume_sec = int(self.resume_sec or 0)
         self.resume_sec = 0
         self._resume_tries = 0
@@ -1141,6 +1150,10 @@ class LineaMCPlayerScreen(
         self.show_osd()
 
     def toggle_pause(self):
+        now = time.time()
+        if now - getattr(self, "_last_pause_ts", 0.0) < 0.35:
+            return
+        self._last_pause_ts = now
         try:
             service = self.session.nav.getCurrentService()
             p = service and service.pause()
@@ -1854,6 +1867,8 @@ class DMCTextInfoScreen(Screen):
         elif tab == "changelog":
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
+                "VERSION 3.2\n"
+                "• Bluetooth-Fernbedienung & Play/Pause-Fix: Volle Unterstützung für die neue Dreambox Bluetooth-LE-Fernbedienung (KEY_PLAY / KEY_PLAYPAUSE / Spultasten) in Movieplayer, Mediatheken, YouTube & IPTV unter OpenATV und DreamOS\n\n"
                 "VERSION 3.1\n"
                 "• Smart-Auto-Player (2-Stufen-Autoerkennung): Prüft vor dem Start blitzschnell Datei- & Stream-Header (HLS/fMP4/MPEG-TS/MP4/MKV & H.264 vs. HEVC) und wählt automatisch den optimalen Player (5002 ExtePlayer3 / 5001 GstPlayer / 4097 / 1:0:1)\n"
                 "• Automatischer Player-Fallback + RAM-Gedächtnis (/tmp): Schaltet bei Schwarzbild, Standbild oder vorzeitigem Abbruch vollautomatisch auf den nächsten kompatiblen Player um und merkt sich den Treffer\n"
