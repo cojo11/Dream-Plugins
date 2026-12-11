@@ -108,3 +108,10 @@ Mit **Pfeil Rechts (`>`)** oder **OK** gehst du in die Mitte, mit **OK** startes
 - **Direkt beim Box-Start öffnen:** Über **MENÜ → DMC direkt beim Enigma2-Start öffnen → Ja** startet DMC auf Wunsch automatisch nach jedem Neustart deiner Dreambox.
 - **Flash-Speicher-schonend (ideal auch für DM900 / DM920):** EPG-Daten (komprimiert) sowie sämtliche Vorschaubilder & Senderlogos landen komplett im schnellen `/tmp` (RAM) statt im knappen Flash-Speicher.
 - **Updatesicher:** Alle Einstellungen, Favoriten, Server & dein YouTube-Login bleiben bei Updates erhalten.
+
+---
+
+## Urheberrecht, Lizenz & Support
+- **Ersteller:** `cojo_jr` (sämtliche und alleinigen Rechte liegen ausschließlich bei `cojo_jr`)
+- **Lizenz:** Kostenlose private Nutzung. **Jegliche Veränderung, Modifikation, Weiterentwicklung oder Wiederveröffentlichung ist NUR mit ausdrücklicher vorheriger Genehmigung von `cojo_jr` gestattet!**
+- **Offizieller Support:** Ausschließlich im BoxPirates-Board unter **https://www.boxpirates.to**

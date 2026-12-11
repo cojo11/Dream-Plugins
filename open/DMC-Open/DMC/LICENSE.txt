@@ -1,0 +1,13 @@
+DMC - DreamMultiMediaCenter
+Copyright (c) cojo_jr (https://www.boxpirates.to)
+Alle Rechte vorbehalten / All Rights Reserved.
+
+URHEBERRECHT & LIZENZBEDINGUNGEN:
+1. Sämtliche und alleinigen Rechte an diesem Plugin, Design und Quellcode
+   liegen ausschließlich beim Ersteller cojo_jr.
+2. Die private, unveränderte Nutzung dieses Plugins ist kostenlos gestattet.
+3. Jegliche Veränderung, Modifikation, Weiterentwicklung, Dekompilierung,
+   Umbenennung oder Wiederveröffentlichung dieses Plugins (auch in Teilen)
+   ist NUR mit ausdrücklicher vorheriger Genehmigung von cojo_jr gestattet!
+4. Offizieller Support findet ausschließlich im BoxPirates-Board unter
+   https://www.boxpirates.to statt.

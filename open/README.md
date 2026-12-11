@@ -78,3 +78,10 @@ init 4 && sleep 2 && init 3
 ## 4. Gut zu wissen
 - **Flash-Speicher-schonend:** Sämtliche EPG-Caches (Gzip-komprimiert) sowie alle Vorschaubilder & Senderlogos liegen komplett in `/tmp` (RAM) – 0 MB Flash-Müll.
 - **Settings-Backup-kompatibel:** Deine Einstellungen, Favoriten, IPTV-Server & dein YouTube-Login liegen unter `/etc/enigma2/{dmc,dmc_yt,lineaiptv}` und bleiben bei Updates & OpenATV-Settings-Backups erhalten.
+
+---
+
+## Urheberrecht, Lizenz & Support
+- **Ersteller:** `cojo_jr` (sämtliche und alleinigen Rechte liegen ausschließlich bei `cojo_jr`)
+- **Lizenz:** Kostenlose private Nutzung. **Jegliche Veränderung, Modifikation, Weiterentwicklung oder Wiederveröffentlichung ist NUR mit ausdrücklicher vorheriger Genehmigung von `cojo_jr` gestattet!**
+- **Offizieller Support:** Ausschließlich im BoxPirates-Board unter **https://www.boxpirates.to**

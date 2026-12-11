@@ -125,4 +125,4 @@ E) IPTV-Bereich (TV -> IPTV)
 • DRM-Schutz-Erkennung: Einzelne wenige Samsung-TV-Plus-Sender sind vom Anbieter Widevine-DRM-verschlüsselt. DMC erkennt sie automatisch vorab und zeigt einen Hinweis, statt dass die Box abstürzt.
 • Updatesicher: Alle Einstellungen, Favoriten, IPTV-Server und deine YouTube-Anmeldung bleiben bei Updates komplett erhalten.
 
-• Ersteller & Support: Entwickelt von cojo_jr – offizieller Support ausschließlich auf https://www.boxpirates.to
+• Ersteller, Urheberrecht & Support: Alleinige Rechte bei cojo_jr – Veränderungen oder Weiterentwicklung sind NUR mit ausdrücklicher Genehmigung von cojo_jr gestattet! Offizieller Support ausschließlich auf https://www.boxpirates.to

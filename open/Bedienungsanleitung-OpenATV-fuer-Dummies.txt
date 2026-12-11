@@ -89,4 +89,4 @@ E) IPTV-Bereich (TV -> IPTV)
 • 0 MB Flash-Verbrauch: Sämtliche EPG-Caches (Gzip-komprimiert) und Vorschaubilder/Senderlogos liegen komplett in /tmp (RAM).
 • OpenATV-Settings-Backup-kompatibel: Einstellungen, Favoriten, IPTV-Server und YouTube-Login liegen unter /etc/enigma2/ und bleiben bei Updates erhalten.
 
-• Ersteller & Support: Entwickelt von cojo_jr – offizieller Support ausschließlich auf https://www.boxpirates.to
+• Ersteller, Urheberrecht & Support: Alleinige Rechte bei cojo_jr – Veränderungen oder Weiterentwicklung sind NUR mit ausdrücklicher Genehmigung von cojo_jr gestattet! Offizieller Support ausschließlich auf https://www.boxpirates.to
