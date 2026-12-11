@@ -125,7 +125,7 @@ def main():
         "License: GPL-3.0-only\n"
         "Homepage: https://github.com/cojo11/Dream-Plugins\n"
         "Depends: enigma2, python3-core, ffmpeg\n"
-        "Recommends: python3-json, python3-compression, python3-html, python3-xml, python3-urllib3, python3-pillow, python3-twisted-core, python3-twisted-web, python3-cryptography, ca-certificates, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, showiframe\n"
+        "Recommends: python3-json, python3-compression, python3-html, python3-xml, python3-urllib3, python3-pillow, python3-twisted-core, python3-twisted-web, python3-cryptography, ca-certificates, gstreamer1.0-plugins-bad-hls, gstreamer1.0-plugins-bad-mpegtsdemux, gstreamer1.0-plugins-bad-faad, gstreamer1.0-plugins-good-souphttpsrc, gstreamer1.0-plugins-good-isomp4, showiframe\n"
         "Description: DMC - DreamMultiMediaCenter v2.9 (OpenATV 7.5 / 8.0 / 8.1)\n"
         " Mediatheken (ARD, ZDF, 3sat, ARTE, ORF, SRF, rbb, SR), YouTube 1080p, Twitch, Pluto/Samsung/Plex EPG, Radio.de, IPTV, Movieplayer & E2iPlayer-Start\n"
     )
