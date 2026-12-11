@@ -1,5 +1,5 @@
 {
-  "version": "3.0",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.0_all.deb",
-  "changelog": "• Neu in Einstellungen: Hilfe & Tasten, Changelog & Über DMC (Ersteller: cojo_jr · Support: boxpirates.to)\n• MySpass komplett mit 167+ Shows A–Z, allen Staffeln, ganzen Folgen, Clips & Suche\n• Movieplayer: Sofortiger Rücksprung nach /media/hdd/movie nach Wiedergabe aus anderen Ordnern"
+  "version": "3.1",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.1_all.deb",
+  "changelog": "• Smart-Auto-Player (2-Stufen-Autoerkennung): Prüft Datei- & Stream-Header (HLS/fMP4/MPEG-TS/MP4/MKV & H.264 vs. 4K-HEVC) und wählt automatisch den optimalen Player\n• Automatischer Player-Fallback bei Schwarzbild/Abbruch + RAM-Gedächtnis in /tmp + Direkt-Wechsel auf GELB mitten im Player\n• Movieplayer unterstützt jetzt 30 Video-/Containerformate inkl. 4K-HEVC/AAC-IPTV-.ts & Sat-DVB-.ts"
 }

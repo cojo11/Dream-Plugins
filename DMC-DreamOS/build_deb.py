@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(BASE, "DMC")
-OUT_DEB = r"C:\Users\MyPC\Desktop\DMC\enigma2-plugin-extensions-dmc_3.0_all.deb"
+OUT_DEB = r"C:\Users\MyPC\Desktop\DMC\Dreambox\enigma2-plugin-extensions-dmc_3.1_all.deb"
 PLUG_DST = "usr/lib/enigma2/python/Plugins/Extensions/DMC"
 
 
@@ -44,7 +44,7 @@ def make_scrollbar_pngs():
 def collect_files():
     out = []
     for root, dirs, files in os.walk(SRC_DIR):
-        dirs.sort()
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
         files.sort()
         rel = os.path.relpath(root, SRC_DIR).replace(os.sep, "/")
         rel = "" if rel == "." else rel
@@ -114,9 +114,10 @@ def main():
 
     control = (
         "Package: enigma2-plugin-extensions-dmc\n"
-        "Version: 3.0\n"
+        "Version: 3.1\n"
         "Architecture: all\n"
         "Maintainer: cojo_jr (boxpirates.to)\n"
+        "License: Proprietary (Copyright cojo_jr - All Rights Reserved)\n"
         "Homepage: https://www.boxpirates.to\n"
         "Section: extra\n"
         "Priority: optional\n"
@@ -124,7 +125,7 @@ def main():
         "Replaces: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
         "Conflicts: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
         "Provides: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
-        "Description: DMC - DreamMultiMediaCenter v3.0 (DreamOS 2.5 / 2.6)\n"
+        "Description: DMC - DreamMultiMediaCenter v3.1 (DreamOS 2.5 / 2.6)\n"
         " Mediatheken (ARD, ZDF, 3sat, ARTE, ORF, SRF, rbb, SR), YouTube 1080p, Twitch, Pluto/Samsung/Plex EPG, Radio.de, IPTV & Movieplayer\n"
     )
     postinst = (

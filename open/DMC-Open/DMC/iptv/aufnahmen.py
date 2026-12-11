@@ -32,7 +32,12 @@ from . import speicher
 USER_AGENT = "LineaIPTV/1.3 (DreamOS)"
 FFMPEG_BIN = "/usr/bin/ffmpeg"
 CHUNK_SIZE = 65536
-VIDEO_EXTS = (".ts", ".mkv", ".mp4", ".avi", ".m4v", ".mov", ".mpg", ".mpeg", ".m2ts", ".flv", ".wmv", ".webm")
+VIDEO_EXTS = (
+    ".ts", ".mts", ".m2ts", ".m2t", ".trp", ".tp",
+    ".mkv", ".webm", ".mp4", ".m4v", ".mov", ".3gp", ".3g2", ".f4v",
+    ".avi", ".divx", ".xvid", ".mpg", ".mpeg", ".mpe", ".mpv",
+    ".vob", ".evo", ".iso", ".asf", ".wmv", ".flv", ".ogv", ".ogm", ".rm", ".rmvb",
+)
 
 _LOCK = threading.Lock()
 _ACTIVE = {}   # job_id -> job dict

@@ -43,11 +43,12 @@ try:
 except Exception:
     reactor = None
 
-from . import fast_portale, mc_skin, mc_store, portale, updater
+from . import fast_portale, mc_skin, mc_store, portale, smart_player, updater
 from .iptv import (
     aufnahmen as iptv_aufnahmen,
     i18n as iptv_i18n,
     iptv_plugin,
+    puffer as iptv_puffer,
     speicher as iptv_speicher,
     ui_skin as iptv_ui_skin,
 )
@@ -482,6 +483,7 @@ class LineaMCPlayerScreen(
                 "play": self.resume_play,
                 "playpauseService": self.toggle_pause,
                 "green": self.toggle_subtitles,
+                "yellow": self.switch_player_manual,
                 "subtitleSelection": self.toggle_subtitles,
                 "audioSelection": self.audioSelection,
                 "info": self.show_detail,
@@ -520,6 +522,9 @@ class LineaMCPlayerScreen(
         self._tick_conn = connect_timer(self.tick_timer, self._tick)
         self.radio_mvi_timer = make_timer()
         self._radio_mvi_conn = connect_timer(self.radio_mvi_timer, show_radio_mvi)
+        self._smart_sess = None
+        self._mc_slot_id = None
+        self._last_switch_ts = 0.0
 
         self.onLayoutFinish.append(self._on_ready)
         self.onClose.append(self._cleanup)
@@ -528,7 +533,7 @@ class LineaMCPlayerScreen(
         self.tick_timer.start(1000, False)
         self._start_playback()
 
-    def _start_playback(self):
+    def _start_playback(self, keep_smart=False):
         it = self.item
         self._pending_resume_sec = int(self.resume_sec or 0)
         self.resume_sec = 0
@@ -541,6 +546,25 @@ class LineaMCPlayerScreen(
         self._last_pos = 0
         self._last_len = 0
 
+        if self._mc_slot_id:
+            iptv_puffer.stop_slot(self._mc_slot_id)
+            self._mc_slot_id = None
+
+        url = mc_store.u8(it.get("url") or "")
+        if not keep_smart or self._smart_sess is None:
+            pref_eng = iptv_speicher.get_settings().get("engine", "auto")
+            self._smart_sess = smart_player.SmartPlaybackSession(
+                url=url,
+                is_live=bool(it.get("is_live")),
+                is_audio=bool(it.get("is_audio")),
+                name=it.get("ch_name") or it.get("name") or "",
+                hint=it.get("cat_name") or "",
+                preferred_engine=pref_eng,
+                hls_ffmpeg_pref=False,
+            )
+        cand = self._smart_sess.current()
+        self._smart_sess.mark_started()
+
         self["ch_name"].setText(mc_store.u8(it.get("ch_name") or it.get("name") or "Video"))
         self["epg_now_title"].setText(mc_store.u8(it.get("epg_now") or it.get("name") or ""))
         if it.get("epg_next"):
@@ -552,13 +576,16 @@ class LineaMCPlayerScreen(
         else:
             self["epg_next_title"].setText(mc_store.u8((it.get("plot") or "").replace("\n", " ")[:95]))
         self["portal_info"].setText(mc_store.u8(it.get("cat_name") or "MediaCenter"))
-        self["ch_res"].setText("4097 · Stream")
+        self["ch_res"].setText(cand["label"])
         self["sub_badge"].setText("UT: Aus")
         self._update_dl_badge()
         self._load_logo(it.get("logo") or "")
         self.show_osd()
 
-        url = mc_store.u8(it.get("url") or "")
+        play_url = url
+        if cand.get("force_ffmpeg") and it.get("is_live") and not it.get("is_audio"):
+            play_url, self._mc_slot_id, _ = iptv_puffer.registrieren(url, 6, is_live=True, use_ffmpeg=True, force_ffmpeg=True)
+
         try:
             if it.get("is_audio"):
                 try:
@@ -566,14 +593,44 @@ class LineaMCPlayerScreen(
                 except Exception:
                     pass
                 show_radio_mvi()
-            ref = eServiceReference(4097, 0, url)
-            ref.setName(mc_store.u8(it.get("name") or "Video"))
+            ref = smart_player.build_service_ref(cand, play_url, it.get("name") or "Video")
             self.session.nav.playService(ref)
             if it.get("is_audio"):
                 self.radio_mvi_timer.start(500, True)
         except Exception as e:
             self["epg_now_title"].setText("Fehler: %s" % e)
-        mc_store.remember_recent(it)
+        if not keep_smart:
+            mc_store.remember_recent(it)
+
+    def switch_player_manual(self):
+        if not self._smart_sess or not self._smart_sess.can_manual_switch():
+            self.show_osd()
+            return
+        if not self.item.get("is_live") and not self.item.get("is_audio") and self._last_pos >= 5:
+            self.resume_sec = int(self._last_pos)
+        cand = self._smart_sess.advance_manual()
+        if not cand:
+            return
+        self._last_switch_ts = time.time()
+        self._start_playback(keep_smart=True)
+        self["ch_res"].setText("» " + cand["label"])
+        self.show_osd()
+
+    def _switch_smart_player_auto(self, reason=""):
+        if time.time() - getattr(self, "_last_switch_ts", 0.0) < 0.9:
+            return False
+        if not self._smart_sess or not self._smart_sess.can_auto_fallback():
+            return False
+        if not self.item.get("is_live") and not self.item.get("is_audio") and self._last_pos >= 5:
+            self.resume_sec = int(self._last_pos)
+        cand = self._smart_sess.advance_auto()
+        if not cand:
+            return False
+        self._last_switch_ts = time.time()
+        self._start_playback(keep_smart=True)
+        self["ch_res"].setText("Auto » " + cand["label"])
+        self.show_osd()
+        return True
 
     def _load_logo(self, url):
         if not url or url == self._logo_url:
@@ -682,6 +739,14 @@ class LineaMCPlayerScreen(
         self["date_wday"].setText(_wd[lt.tm_wday])
         self["date_str"].setText(time.strftime("%d.%m.%Y", lt))
         self._update_dl_badge()
+        if self._smart_sess:
+            sw, rsn = self._smart_sess.check_tick(
+                self.session,
+                is_paused=self.is_paused,
+                buf_status=iptv_puffer.status(self._mc_slot_id),
+            )
+            if sw and self._switch_smart_player_auto(rsn):
+                return
         self._on_video_size()
         if self._pending_resume_sec > 0:
             self._try_apply_resume()
@@ -937,6 +1002,14 @@ class LineaMCPlayerScreen(
         self._on_eof()
 
     def _on_eof(self):
+        if self._smart_sess and self._smart_sess.should_fallback_on_eof(self._last_pos):
+            if self._switch_smart_player_auto("EOF"):
+                return
+        if self.item.get("is_live") and self._smart_sess and self._smart_sess.confirmed_ok:
+            if time.time() - getattr(self, "_last_switch_ts", 0.0) >= 1.2:
+                self._last_switch_ts = time.time()
+                self._start_playback(keep_smart=True)
+            return
         if self._last_len > 90 and self._last_pos < self._last_len - 45:
             self._save_cur_pos(force=True)
         else:
@@ -1028,6 +1101,9 @@ class LineaMCPlayerScreen(
         except Exception:
             pass
         try:
+            if self._mc_slot_id:
+                iptv_puffer.stop_slot(self._mc_slot_id)
+                self._mc_slot_id = None
             self.session.nav.stopService()
             yt_api.PROXY.stop_active_streams()
             if self.prev_service:
@@ -1644,6 +1720,7 @@ class DMCTextInfoScreen(Screen):
                 "• Privatsphäre-Schutz: Beim Beenden eines Films aus einem anderen Ordner springt DMC sofort automatisch nach /media/hdd/movie zurück!\n\n"
                 "IM VIDEO- & LIVE-PLAYER\n"
                 "• OK: Infobar ein-/ausblenden (Live-EPG Jetzt/Danach, Restlaufzeit, Fortschritt)\n"
+                "• GELB: Player-Engine live wechseln (z. B. 4097 <-> 8193 <-> 1:0:1 FFmpeg-TS / 5002 <-> 5001)\n"
                 "• PLAY / PAUSE: Pause   |   1 / 3: -/+15 Sek. (YT: 10s)   |   4 / 6: -/+1 Min.   |   7 / 9: -/+5 Min.\n"
                 "• AUDIO: Tonspur wählen   |   GRÜN / SUBTITLE: Untertitel   |   EXIT / STOP: Beenden\n\n"
                 "YOUTUBE HANDY-LOGIN (SOCIAL MEDIA -> YOUTUBE)\n"
@@ -1654,6 +1731,10 @@ class DMCTextInfoScreen(Screen):
         elif tab == "changelog":
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
+                "VERSION 3.1\n"
+                "• Smart-Auto-Player (2-Stufen-Autoerkennung): Prüft vor dem Start blitzschnell Datei- & Stream-Header (HLS/fMP4/MPEG-TS/MP4/MKV & H.264 vs. HEVC) und wählt automatisch den optimalen Player\n"
+                "• Automatischer Player-Fallback + RAM-Gedächtnis (/tmp): Schaltet bei Schwarzbild, Standbild oder vorzeitigem Abbruch vollautomatisch auf den nächsten kompatiblen Player um und merkt sich den Treffer\n"
+                "• Direkt-Wechsel auf GELB im Player: Während der Wiedergabe per 1 Klick live die Player-Engine durchschalten\n\n"
                 "VERSION 3.0\n"
                 "• Neu unter Einstellungen: Hilfe & Tastenbelegung, Changelog sowie „Über DMC (About)“ (cojo_jr / Support exklusiv auf boxpirates.to)\n"
                 "• MySpass komplett über neue API: Über 167 Shows von A–Z, alle Staffeln, ganze Folgen, Clips, Startseiten-Rubriken & Suche\n"

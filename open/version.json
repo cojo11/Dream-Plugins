@@ -1,5 +1,5 @@
 {
-  "version": "3.0",
-  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_3.0_all.ipk",
-  "changelog": "• Neu in Einstellungen: Hilfe & Tasten, Changelog & Über DMC (Ersteller: cojo_jr · Support: boxpirates.to)\n• YouTube/Twitch/Pluto MPEG-TS-Stream-Engine + automatische H.264/HEVC-Erkennung (5002 ExtePlayer3 / 5001 GstPlayer)\n• MySpass komplett (167+ Shows A–Z, Staffeln & Suche), Radio-Hintergrund & sofortiger Movieplayer-Rücksprung"
+  "version": "3.1",
+  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_3.1_all.ipk",
+  "changelog": "• Smart-Auto-Player (2-Stufen-Autoerkennung): Prüft Datei- & Stream-Header (HLS/fMP4/MPEG-TS/MP4/MKV & H.264 vs. 4K-HEVC) und wählt automatisch 5002 ExtePlayer3, 5001 GstPlayer, 4097 oder 1:0:1\n• Automatischer Player-Fallback bei Schwarzbild/Standbild + RAM-Gedächtnis in /tmp + Direkt-Wechsel auf GELB mitten im Player\n• Movieplayer unterstützt jetzt 30 Video-/Containerformate inkl. 4K-HEVC/AAC-IPTV-.ts & Sat-DVB-.ts"
 }

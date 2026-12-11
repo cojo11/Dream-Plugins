@@ -1,4 +1,4 @@
-DMC – DreamMultiMediaCenter v3.0 (DreamOS OE 2.5 & OE 2.6)
+DMC – DreamMultiMediaCenter v3.1 (DreamOS OE 2.5 & OE 2.6)
 Komplettbeschreibung & Bedienungsanleitung „für Dummies“
 
 
@@ -42,7 +42,7 @@ systemctl restart enigma2
 
 (Hinweis: Der 2. Befehl zieht eventuell fehlende System-Pakete wie ffmpeg oder GStreamer-Module vollautomatisch vom Feed nach.)
 
-3. Danach am TV öffnen über: MENÜ -> Erweiterungen -> DMC - DreamMultiMediaCenter v3.0 (oder direkt über die BLAU-Taste).
+3. Danach am TV öffnen über: MENÜ -> Erweiterungen -> DMC - DreamMultiMediaCenter v3.1 (oder direkt über die BLAU-Taste).
 4. Künftige Updates bequem direkt am TV über MENÜ -> Online-Update / Autoupdate (Ja / Nein / Manuell) ausführen!
 
 
@@ -88,6 +88,7 @@ B) Movieplayer (Plugins -> Movieplayer)
 
 C) Im Video- & Live-Player (während ein Stream oder Film läuft)
 • OK: Infobar ein-/ausblenden (Live-EPG Jetzt & Danach, Restlaufzeit +X min, Fortschrittsbalken, Auflösung & Uhrzeit)
+• GELB: Player-Engine live wechseln (zusätzlich zur vollautomatischen 2-Stufen-Stream- & 30-Formate-Autoerkennung)
 • PLAY / PAUSE: Pausieren / Fortsetzen
 • 1 / 3: 15 Sek. zurück / vor (bei YouTube: 10 Sek.)
 • 4 / 6: 1 Minute zurück / vor

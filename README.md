@@ -1,4 +1,4 @@
-﻿# DMC – DreamMultiMediaCenter v3.0 (DreamOS OE 2.5 & OE 2.6)
+# DMC – DreamMultiMediaCenter v3.1 (DreamOS OE 2.5 & OE 2.6)
 ### Beschreibung & Bedienungsanleitung „für Dummies“
 
 ---
@@ -78,6 +78,7 @@ Mit **Pfeil Rechts (`>`)** oder **OK** gehst du in die Mitte, mit **OK** startes
 
 ### C) Während ein Video, Film oder Live-Sender läuft (Player)
 - **OK:** Infobar ein-/ausblenden *(Live-EPG Jetzt & Danach, `+Restminuten`, Fortschrittsbalken, Auflösung)*
+- **GELB:** Player-Engine live wechseln *(zusätzlich zur vollautomatischen 2-Stufen-Stream- & Format-Erkennung)*
 - **PLAY / PAUSE:** Pausieren / Fortsetzen
 - **1 / 3:** 15 Sek. zurück / vor *(bei YouTube: 10 Sek.)*  |  **4 / 6:** ±1 Min.  |  **7 / 9:** ±5 Min.
 - **Links / Rechts:** 15 Sek. zurück / 30 Sek. vor *(bei VOD & Filmen)*

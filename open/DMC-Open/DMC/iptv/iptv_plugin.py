@@ -43,7 +43,7 @@ try:
 except Exception:
     reactor = None
 
-from .. import mc_store
+from .. import mc_store, smart_player
 from . import i18n
 from . import iptv_api
 from . import puffer
@@ -576,6 +576,7 @@ class LineaPlayerScreen(
                 "play": self.resume_play,
                 "playpauseService": self.toggle_pause,
                 "green": self.toggle_subtitles,
+                "yellow": self.switch_player_manual,
                 "subtitleSelection": self.toggle_subtitles,
                 "audioSelection": self.audioSelection,
                 "red": self.exit_player,
@@ -612,6 +613,9 @@ class LineaPlayerScreen(
 
         self.onLayoutFinish.append(self._on_ready)
         self.onClose.append(self._cleanup)
+        self._smart_sess = None
+        self._smart_url = ""
+        self._last_switch_ts = 0.0
 
     def cancel_edit(self):
         self.close(False)
@@ -620,7 +624,7 @@ class LineaPlayerScreen(
         self.tick_timer.start(1000, False)
         self._start_current()
 
-    def _start_current(self):
+    def _start_current(self, keep_smart=False):
         if not self.channels or self.pos < 0 or self.pos >= len(self.channels):
             return
         ch = self.channels[self.pos]
@@ -657,58 +661,37 @@ class LineaPlayerScreen(
         st_cfg = speicher.get_settings()
         engine = st_cfg.get("engine", "auto")
         is_live = (ch.get("type", "live") == "live")
-        is_ts = False
-        def_sid = best_open_service_id()
+        if not keep_smart or self._smart_sess is None or self._smart_url != raw_url:
+            self._smart_url = raw_url
+            self._smart_sess = smart_player.SmartPlaybackSession(
+                url=raw_url,
+                is_live=is_live,
+                is_audio=False,
+                name=ch.get("name", ""),
+                hint=ch.get("cat_name", ""),
+                preferred_engine=engine,
+                hls_ffmpeg_pref=bool(st_cfg.get("hls_ffmpeg", True)),
+            )
+        cand = self._smart_sess.current()
+        self._smart_sess.mark_started()
+
         if is_local:
             play_url = raw_url
-            svc_type = best_open_file_service_id(raw_url)
             ext_lbl = os.path.splitext(raw_url)[1].lstrip(".").upper() or "FILE"
-            if svc_type == 5001:
-                eng_tag = "%s · HEVC 5001" % ext_lbl
-            elif svc_type == 5002:
-                eng_tag = "%s · 5002" % ext_lbl
-            else:
-                eng_tag = ext_lbl
+            eng_tag = "%s · %s" % (ext_lbl, cand["label"])
         elif not is_live:
             # VOD/Serien ueber HTTP-Range-faehigen RAM-Ringpuffer abspielen (206 Partial Content + Reconnect)
-            play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=False, use_ffmpeg=False)
-            probe_vod = ("%s %s %s" % (ch.get("name", ""), ch.get("cat_name", ""), raw_url)).lower()
-            want_hevc_gst = (
-                os.path.exists("/sys/class/vdec/vdec_status")
-                and any(k in probe_vod for k in ("hevc", "h265", "h.265", "x265", " 4k", "uhd", "2160p"))
-                and os.path.exists("/usr/lib/enigma2/python/Plugins/SystemPlugins/ServiceApp")
-                and (os.path.exists("/usr/bin/gstplayer2") or os.path.exists("/usr/bin/gstplayer"))
-            )
-            if engine == "4097":
-                svc_type = 4097
-            elif engine == "5001" or (engine == "auto" and want_hevc_gst):
-                svc_type = 5001
-            else:
-                svc_type = def_sid
-            eng_tag = "5001 GstPlayer" if svc_type == 5001 else ("5002 ExtePlayer3" if svc_type == 5002 else str(svc_type))
-        elif engine == "auto":
-            if def_sid == 5002:
-                play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=False)
-                svc_type = 5002
-                eng_tag = "5002 ExtePlayer3"
-            else:
-                use_ff = bool(st_cfg.get("hls_ffmpeg", True) and is_live)
-                play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=use_ff)
-                svc_type = 1 if is_ts else 4097
-                eng_tag = "1:0:1 TS-Sync" if is_ts else ("1:0:1" if svc_type == 1 else str(svc_type))
-        elif engine == "1":
-            use_ff = bool(is_live)
-            play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=use_ff)
-            svc_type = 1
-            eng_tag = "1:0:1 TS-Sync" if is_ts else "1:0:1"
-        elif engine in ("8193", "5002"):
-            play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=False)
-            svc_type = def_sid
-            eng_tag = "5002 ExtePlayer3" if svc_type == 5002 else str(svc_type)
+            play_url, self.slot_id, _is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=False, use_ffmpeg=False)
+            eng_tag = cand["label"]
         else:
-            play_url, self.slot_id, is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=is_live, use_ffmpeg=False)
-            svc_type = 4097
-            eng_tag = "4097"
+            play_url, self.slot_id, _is_ts = puffer.registrieren(
+                raw_url,
+                self.buffer_mb,
+                is_live=True,
+                use_ffmpeg=bool(cand.get("use_ffmpeg")),
+                force_ffmpeg=bool(cand.get("force_ffmpeg")),
+            )
+            eng_tag = cand["label"]
 
         self._cur_eng_tag = eng_tag + (" · Live" if is_live else (" · Lokal" if is_local else " · VOD"))
         self["ch_name"].setText(i18n.u8(ch.get("name", "")))
@@ -720,19 +703,45 @@ class LineaPlayerScreen(
         self.show_osd()
 
         try:
-            if svc_type == 1 and is_local:
-                ref = eServiceReference("1:0:0:0:0:0:0:0:0:0:" + i18n.u8(play_url).replace(":", "%3a"))
-            elif svc_type == 1:
-                ref = eServiceReference("1:0:1:0:0:0:0:0:0:0:" + i18n.u8(play_url).replace(":", "%3a"))
-            else:
-                ref = eServiceReference(svc_type, 0, i18n.u8(play_url))
-            ref.setName(i18n.u8(ch.get("name", "")))
+            ref = smart_player.build_service_ref(cand, play_url, ch.get("name", ""))
             self.session.nav.playService(ref)
         except Exception as e:
             self["epg_now_title"].setText(i18n.T("stream_err") + " (%s)" % e)
 
-        if ch.get("type", "live") == "live":
+        if not keep_smart and ch.get("type", "live") == "live":
             speicher.remember_recent(self.srv, ch)
+
+    def switch_player_manual(self):
+        if not self._smart_sess or not self._smart_sess.can_manual_switch():
+            self.show_osd()
+            return
+        ch = self.channels[self.pos] if (self.channels and 0 <= self.pos < len(self.channels)) else {}
+        if ch.get("type", "live") != "live" and self._last_vod_pos >= 5:
+            self.resume_sec = int(self._last_vod_pos)
+        cand = self._smart_sess.advance_manual()
+        if not cand:
+            return
+        self._last_switch_ts = time.time()
+        self._start_current(keep_smart=True)
+        self["ch_res"].setText("» " + cand["label"])
+        self.show_osd()
+
+    def _switch_smart_player_auto(self, reason=""):
+        if time.time() - getattr(self, "_last_switch_ts", 0.0) < 0.9:
+            return False
+        if not self._smart_sess or not self._smart_sess.can_auto_fallback():
+            return False
+        ch = self.channels[self.pos] if (self.channels and 0 <= self.pos < len(self.channels)) else {}
+        if ch.get("type", "live") != "live" and self._last_vod_pos >= 5:
+            self.resume_sec = int(self._last_vod_pos)
+        cand = self._smart_sess.advance_auto()
+        if not cand:
+            return False
+        self._last_switch_ts = time.time()
+        self._start_current(keep_smart=True)
+        self["ch_res"].setText("Auto » " + cand["label"])
+        self.show_osd()
+        return True
 
     def _load_player_logo(self, ch):
         lurl = (ch.get("logo") or "") if ch else ""
@@ -863,6 +872,14 @@ class LineaPlayerScreen(
             self["date_wday"].setText(time.strftime("%A", lt))
         self["date_str"].setText(time.strftime("%d.%m.%Y", lt))
         self._update_badges()
+        if self._smart_sess:
+            sw, rsn = self._smart_sess.check_tick(
+                self.session,
+                is_paused=self.is_paused,
+                buf_status=puffer.status(self.slot_id),
+            )
+            if sw and self._switch_smart_player_auto(rsn):
+                return
         self._on_video_size()
         if self._pending_resume_sec > 0:
             self._try_apply_resume()
@@ -1212,9 +1229,14 @@ class LineaPlayerScreen(
 
     def doEofInternal(self, playing):
         try:
+            if self._smart_sess and self._smart_sess.should_fallback_on_eof(self._last_vod_pos):
+                if self._switch_smart_player_auto("EOF"):
+                    return
             ch = self.channels[self.pos] if (self.channels and 0 <= self.pos < len(self.channels)) else {}
             if ch.get("type", "live") == "live":
-                self._start_current()
+                if time.time() - getattr(self, "_last_switch_ts", 0.0) >= 1.2:
+                    self._last_switch_ts = time.time()
+                    self._start_current(keep_smart=True)
             else:
                 if self._last_vod_len > 90 and self._last_vod_pos < self._last_vod_len - 45:
                     self._save_cur_pos(force=True)
@@ -2311,10 +2333,11 @@ class LineaSettingsScreen(Screen):
             self.session.openWithCallback(picked, ChoiceBox, title=i18n.T("set_buffer"), list=opts)
         elif aid == "engine":
             opts = [
-                (i18n.T("eng_auto"), "auto"),
-                (i18n.T("eng_8193"), "8193"),
-                (i18n.T("eng_4097"), "4097"),
-                (i18n.T("eng_1"), "1"),
+                ("Auto (Smart-Erkennung & Fallback – Empfohlen)", "auto"),
+                ("5002 · ExtePlayer3 (ServiceApp)", "5002"),
+                ("5001 · GstPlayer (ServiceApp / HEVC)", "5001"),
+                ("4097 · GStreamer (System)", "4097"),
+                ("1:0:1 · DVB-TS / FFmpeg-Sync", "1"),
             ]
             def picked(ch):
                 if ch:

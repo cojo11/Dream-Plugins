@@ -701,11 +701,11 @@ def ensure_started():
         return _PORT
 
 
-def registrieren(url, buffer_mb, is_live=True, use_ffmpeg=True):
+def registrieren(url, buffer_mb, is_live=True, use_ffmpeg=True, force_ffmpeg=False):
     """
     Gibt (playback_url, slot_id, is_ts_muxed) zurück.
-    - Live-HLS mit use_ffmpeg=True & vorhandenem /usr/bin/ffmpeg: remuxt per FFmpeg (-c copy -f mpegts)
-      in den RAM-Puffer -> perfekter Audio/Video-Sync & Live-Pufferanzeige via Hardware-TS (1:0:1).
+    - Live-HLS mit use_ffmpeg=True & vorhandenem /usr/bin/ffmpeg (oder force_ffmpeg=True für beliebige Live-Streams):
+      remuxt per FFmpeg (-c copy -f mpegts) in den RAM-Puffer -> perfekter Audio/Video-Sync via Hardware-TS (1:0:1).
     - VOD/Serien mit buffer_mb > 0: HTTP-Range-fähiger (206 Partial Content) RAM-Ringpuffer mit
       automatischem Reconnect bei Aussetzern.
     """
@@ -731,7 +731,7 @@ def registrieren(url, buffer_mb, is_live=True, use_ffmpeg=True):
             _SLOTS[sid] = meta
         return "http://127.0.0.1:%d/vod?id=%s" % (port, sid), sid, False
 
-    can_ffmpeg = bool(is_live and use_ffmpeg and is_hls_url and os.path.exists(FFMPEG_BIN))
+    can_ffmpeg = bool(is_live and (force_ffmpeg or (use_ffmpeg and is_hls_url)) and os.path.exists(FFMPEG_BIN))
 
     if not can_ffmpeg and (int(buffer_mb or 0) <= 0 or is_hls_url):
         return raw_url, None, False

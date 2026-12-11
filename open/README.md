@@ -1,4 +1,4 @@
-# DMC – DreamMultiMediaCenter v3.0 · Open-Edition (OpenATV 7.5 / 8.0 / 8.1)
+# DMC – DreamMultiMediaCenter v3.1 · Open-Edition (OpenATV 7.5 / 8.0 / 8.1)
 ### Beschreibung & Bedienungsanleitung „für Dummies“ (`.ipk`)
 
 ---
@@ -38,7 +38,7 @@ opkg install --force-reinstall /tmp/*.ipk
 init 4 && sleep 2 && init 3
 ```
 
-3. Am TV öffnen über: **MENÜ → Erweiterungen → DMC - DreamMultiMediaCenter v3.0** *(oder direkt über die **BLAU**-Taste)*.
+3. Am TV öffnen über: **MENÜ → Erweiterungen → DMC - DreamMultiMediaCenter v3.1** *(oder direkt über die **BLAU**-Taste)*.
 4. Künftige Updates bequem direkt am TV über **MENÜ → Autoupdate (Ja / Nein / Manuell)** von GitHub laden!
 
 ---
@@ -64,6 +64,7 @@ init 4 && sleep 2 && init 3
 
 ### C) Während ein Video, Film oder Live-Sender läuft (Player)
 - **OK:** Infobar ein-/ausblenden *(Live-EPG Jetzt & Danach, `+Restminuten`, Fortschrittsbalken, Auflösung)*
+- **GELB:** Player-Engine live wechseln *(zusätzlich zur vollautomatischen 2-Stufen-Stream- & Format-Erkennung)*
 - **PLAY / PAUSE:** Pausieren / Fortsetzen
 - **1 / 3:** 15 Sek. zurück / vor *(bei YouTube: 10 Sek.)*  |  **4 / 6:** ±1 Min.  |  **7 / 9:** ±5 Min.
 - **AUDIO:** Tonspur wechseln  |  **GRÜN / SUBTITLE:** Untertitel ein/aus  |  **INFO:** Programmbeschreibung
