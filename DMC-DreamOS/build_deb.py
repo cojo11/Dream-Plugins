@@ -120,8 +120,8 @@ def main():
         "Section: extra\n"
         "Priority: optional\n"
         "Depends: enigma2, python-core, ffmpeg, gstreamer1.0-plugins-bad-hls, gstreamer1.0-plugins-bad-mpegtsdemux, gstreamer1.0-plugins-bad-faad, gstreamer1.0-plugins-good-souphttpsrc, gstreamer1.0-plugins-good-isomp4, ca-certificates, python-compression, python-crypt, python-datetime, python-email, python-html, python-imaging, python-io, python-json, python-netclient, python-netserver, python-pyopenssl, python-re, python-subprocess, python-threading, python-twisted-core, python-twisted-web, python-xml, python-zlib\n"
-        "Replaces: enigma2-plugin-extensions-lineamediacenter\n"
-        "Conflicts: enigma2-plugin-extensions-lineamediacenter\n"
+        "Replaces: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp\n"
+        "Conflicts: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp\n"
         "Description: DMC - DreamMultiMediaCenter (DreamOS 2.5 / 2.6)\n"
         " Mediatheken (ARD, ZDF, 3sat, ARTE, ORF, SRF, rbb, SR), YouTube 1080p, Twitch, Pluto/Samsung/Plex EPG, Radio.de, IPTV & Movieplayer\n"
     )

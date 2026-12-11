@@ -11,16 +11,14 @@ Alles steckt sauber an einem Ort:
 - **YouTube (1080p):** inklusive Suche, deinen Konto-Abos (ohne PC per Handy-Code), Playlists & MP4-Download auf Festplatte
 - **IPTV (Linea):** Live-TV, Filme (VOD), Serien, EPG, Aufnahmen & Timer – **alles fest eingebaut** (kein separates `LineaIPTV` nötig)
 - **Movieplayer:** spielt deine Aufnahmen & Filme von `/media/hdd/movie/` ab (inkl. Cover/Beschreibung laden, Löschen & Papierkorb leeren)
-- **Optional:** **MediaPortal-Button**, wenn zusätzlich `dmc-mp` + `MediaPortal` installiert sind
+- **MediaPortal-Schnellstart:** fest eingebauter Button zum direkten Öffnen des MediaPortals *(falls MediaPortal nicht auf der Box installiert ist, erscheint ein Hinweis „Bitte erst das MediaPortal installieren!“; die Kategorie lässt sich wie alle anderen per **INFO** ausblenden)*
 
 ---
 
-## Welche Datei brauche ich? (`releases/`)
+## Paket (`releases/`)
 
-1. **`enigma2-plugin-extensions-dmc_2.5_all.deb`** → **Das komplette Hauptpaket (alles inklusive YouTube!)**  
-   Enthält alles (Mediatheken, Gratis Live-TV mit EPG, Twitch, Radio.de komplett + ARD Audiothek, YouTube 1080p, IPTV, Movieplayer, Kategorien-Filter, Papierkorb & Cover-Downloader).
-2. **`enigma2-plugin-extensions-dmc-mp_1.0_all.deb`** → **Nur optional: Add-on für MediaPortal-Button**  
-   Erfordert `DMC` (`>= 2.3`) und ein installiertes `MediaPortal` (bzw. das MediaPortal-Repo).
+- **`enigma2-plugin-extensions-dmc_2.5_all.deb`** → **Das eine Komplettpaket (alles in einer Datei!)**  
+  Enthält alles: Mediatheken, Gratis Live-TV mit EPG, Twitch, Radio.de komplett + ARD Audiothek, YouTube 1080p, IPTV, Movieplayer, MediaPortal-Brücke, Kategorien-Filter, Papierkorb & Cover-Downloader.
 
 ---
 
@@ -34,14 +32,6 @@ apt-get update && apt-get -f install -y
 systemctl restart enigma2
 ```
 *(Der zweite Befehl installiert automatisch alle fehlenden Abhängigkeiten wie `ffmpeg`, `gstreamer1.0-plugins-*` und Python-Module mit.)*
-
-Optionales MediaPortal-Add-on danach (falls gewünscht):
-```sh
-dpkg -i /tmp/enigma2-plugin-extensions-dmc-mp_1.0_all.deb
-apt-get -f install -y
-systemctl restart enigma2
-```
-*(Der Punkt „MediaPortal“ erscheint nur dann in DMC, wenn MediaPortal unter `/usr/lib/enigma2/python/Plugins/Extensions/MediaPortal/` wirklich vorhanden ist.)*
 
 ---
 

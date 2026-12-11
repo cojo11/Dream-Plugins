@@ -1748,9 +1748,8 @@ class LineaMCMainScreen(Screen):
             ("Alle Mediatheken & Netzkino durchsuchen", "search_all"),
             ("YouTube öffnen", "yt"),
             ("IPTV öffnen", "iptv"),
+            ("MediaPortal starten", "mp"),
         ])
-        if portale._load_mp_bridge():
-            opts.append(("MediaPortal starten", "mp"))
 
         def _on_pick(sel):
             if not sel:
@@ -1786,8 +1785,8 @@ class LineaMCMainScreen(Screen):
 
     def _run_mp_action(self, act):
         br = portale._load_mp_bridge()
-        if not br:
-            self.session.open(MessageBox, "MediaPortal-Erweiterung ist nicht installiert.", MessageBox.TYPE_INFO, timeout=3)
+        if not br or not br.is_available():
+            self.session.open(MessageBox, "Bitte erst das MediaPortal installieren!", MessageBox.TYPE_INFO, timeout=4)
             return
         try:
             br.launch(self.session, act or "open")

@@ -183,6 +183,7 @@ CATEGORIES = [
     {"id": "cat:twitch", "name": "Twitch", "group": "twitch"},
     {"id": "cat:iptv", "name": "IPTV", "group": "iptv"},
     {"id": "cat:movies", "name": "Movieplayer", "group": "movies"},
+    {"id": "cat:mp", "name": "MediaPortal", "group": "mp"},
     {"id": "fav", "name": "Favoriten", "group": "pers"},
     {"id": "recent", "name": "Zuletzt gesehen", "group": "pers"},
 ]
@@ -195,37 +196,24 @@ _WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Sams
 def _load_mp_bridge():
     try:
         from . import mp_bridge
-        if mp_bridge and mp_bridge.is_available():
-            return mp_bridge
+        return mp_bridge
     except Exception:
-        pass
-    return None
+        return None
 
 
 def get_categories():
-    out = []
-    inserted_mp = False
-    mp_ok = bool(_load_mp_bridge())
-    for c in CATEGORIES:
-        if mp_ok and not inserted_mp and c.get("group") == "pers":
-            out.append({"id": "cat:mp", "name": "MediaPortal", "group": "mp"})
-            inserted_mp = True
-        out.append(dict(c))
-    if mp_ok and not inserted_mp:
-        out.append({"id": "cat:mp", "name": "MediaPortal", "group": "mp"})
-    return out
+    return [dict(c) for c in CATEGORIES]
 
 
 def load_mp_menu():
     br = _load_mp_bridge()
-    if not br:
-        return []
-    try:
-        entries = br.menu_entries()
-        if entries:
-            return entries
-    except Exception:
-        pass
+    if br:
+        try:
+            entries = br.menu_entries()
+            if entries:
+                return entries
+        except Exception:
+            pass
     return [
         _menu_entry(
             "mp",
