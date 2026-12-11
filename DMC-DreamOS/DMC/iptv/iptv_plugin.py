@@ -40,6 +40,7 @@ try:
 except Exception:
     reactor = None
 
+from .. import mc_store
 from . import i18n
 from . import iptv_api
 from . import puffer
@@ -2169,7 +2170,7 @@ class LineaSettingsScreen(Screen):
             {"label": "%s   ·   %s" % (i18n.TU("set_engine"), i18n.TU(eng_key)), "id": "engine"},
             {"label": "%s   ·   %s" % (i18n.TU("set_hls_sync"), i18n.TU("state_yes" if st.get("hls_ffmpeg", True) else "state_no")), "id": "hls_ffmpeg"},
             {"label": "%s   ·   %s" % (i18n.TU("set_subs"), i18n.TU("state_yes" if st.get("subtitles") else "state_no")), "id": "subs"},
-            {"label": "%s   ·   %s" % (i18n.TU("set_boot_autostart"), i18n.TU("state_yes" if st.get("boot_autostart") else "state_no")), "id": "boot_autostart"},
+            {"label": "%s   ·   %s" % (i18n.TU("set_boot_autostart"), i18n.TU("state_yes" if mc_store.get_dmc_settings().get("boot_open") else "state_no")), "id": "boot_autostart"},
             {"label": "%s   ·   %s" % (i18n.TU("set_autostart"), i18n.TU("state_yes" if st.get("autostart") else "state_no")), "id": "autostart"},
             {"label": "%s   ·   %s" % (i18n.TU("set_lang"), lang_disp), "id": "lang"},
             {"label": i18n.TU("btn_help"), "id": "help"},
@@ -2280,9 +2281,9 @@ class LineaSettingsScreen(Screen):
             speicher.save_settings(st)
             self._render(keep=idx)
         elif aid == "boot_autostart":
-            st = speicher.get_settings()
-            st["boot_autostart"] = not bool(st.get("boot_autostart", False))
-            speicher.save_settings(st)
+            dcfg = mc_store.get_dmc_settings()
+            dcfg["boot_open"] = not bool(dcfg.get("boot_open", False))
+            mc_store.save_dmc_settings(dcfg)
             self._render(keep=idx)
         elif aid == "autostart":
             st = speicher.get_settings()

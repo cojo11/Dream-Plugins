@@ -1305,7 +1305,7 @@ class DMCSettingsScreen(Screen):
         dcfg = mc_store.get_dmc_settings()
         ist = iptv_speicher.get_settings()
 
-        boot_on = bool(dcfg.get("boot_open") or ist.get("boot_autostart"))
+        boot_on = bool(dcfg.get("boot_open"))
         ext_on = bool(dcfg.get("ext_menu", True))
         start_cat = mc_store.u8(dcfg.get("start_cat") or "cat:tv")
         start_names = {
@@ -1411,11 +1411,9 @@ class DMCSettingsScreen(Screen):
             return
 
         if act == "boot_open":
-            new_v = not bool(dcfg.get("boot_open") or ist.get("boot_autostart"))
+            new_v = not bool(dcfg.get("boot_open"))
             dcfg["boot_open"] = new_v
             mc_store.save_dmc_settings(dcfg)
-            ist["boot_autostart"] = new_v
-            iptv_speicher.save_settings(ist)
             self._render(keep=idx)
         elif act == "ext_menu":
             dcfg["ext_menu"] = not bool(dcfg.get("ext_menu", True))
@@ -2549,7 +2547,7 @@ def sessionstart(reason, **kwargs):
         _BOOT_DONE = True
         sess = kwargs["session"]
         try:
-            boot_on = bool(mc_store.get_dmc_settings().get("boot_open") or iptv_speicher.get_settings().get("boot_autostart"))
+            boot_on = bool(mc_store.get_dmc_settings().get("boot_open"))
         except Exception:
             boot_on = False
         if boot_on:
