@@ -17,12 +17,10 @@ Alles steckt sauber an einem Ort:
 
 ## Welche Datei brauche ich? (`releases/`)
 
-1. **`enigma2-plugin-extensions-dmc_2.5_all.deb`** → **Das Hauptpaket (nimm dieses!)**  
+1. **`enigma2-plugin-extensions-dmc_2.5_all.deb`** → **Das komplette Hauptpaket (alles inklusive YouTube!)**  
    Enthält alles (Mediatheken, Gratis Live-TV mit EPG, Twitch, Radio.de komplett + ARD Audiothek, YouTube 1080p, IPTV, Movieplayer, Kategorien-Filter, Papierkorb & Cover-Downloader).
-2. **`enigma2-plugin-extensions-dmc-mp_1.0_all.deb`** → **Optionales Add-on für MediaPortal-Button**  
+2. **`enigma2-plugin-extensions-dmc-mp_1.0_all.deb`** → **Nur optional: Add-on für MediaPortal-Button**  
    Erfordert `DMC` (`>= 2.3`) und ein installiertes `MediaPortal` (bzw. das MediaPortal-Repo).
-3. **`enigma2-plugin-extensions-dmc_2.1_ohne_yt_all.deb`** → **Backup ohne YouTube**
-4. **`enigma2-plugin-extensions-dmcyt_1.6_all.deb`** → **YouTube als reines Einzelplugin (falls jemand kein DMC möchte)**
 
 ---
 

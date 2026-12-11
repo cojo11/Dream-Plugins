@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(BASE, "DMC")
-OUT_DEB = r"C:\Users\MyPC\Desktop 3\LineaIPTV\enigma2-plugin-extensions-dmc_2.5_all.deb"
+OUT_DEB = r"C:\Users\MyPC\Desktop 3\DMC\enigma2-plugin-extensions-dmc_2.5_all.deb"
 PLUG_DST = "usr/lib/enigma2/python/Plugins/Extensions/DMC"
 
 
