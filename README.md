@@ -1,4 +1,4 @@
-# DMC – DreamMultiMediaCenter v2.5
+# DMC – DreamMultiMediaCenter
 ### Beschreibung & Bedienungsanleitung „für Dummies“ (DreamOS OE 2.5 & OE 2.6)
 
 ---
@@ -6,7 +6,7 @@
 ## 1. Was ist DMC überhaupt?
 
 **DMC (DreamMultiMediaCenter)** ist die **Alles-in-einem-Medienzentrale** für deine Dreambox (DreamOS OE 2.5 & OE 2.6, z. B. Dreambox One, Two, DM900, DM920).  
-Statt zehn verschiedene Einzel-Plugins zu suchen, die halb kaputt sind oder ruckeln, installierst du **nur eine einzige Datei** (`enigma2-plugin-extensions-dmc_2.5_all.deb`) – und hast alles im einheitlichen Dreambox-Design unter einem Dach:
+Statt zehn verschiedene Einzel-Plugins zu suchen, die halb kaputt sind oder ruckeln, installierst du **nur eine einzige `.deb`-Datei** – und hast alles im einheitlichen Dreambox-Design unter einem Dach:
 
 1. **Mediatheken:** ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF & SRF (inkl. Rubriken, *Sendung verpasst*, *A–Z* & übergreifender Suche).
 2. **Filme & Comedy:** Kostenlose Spielfilme über **Netzkino** & ganze Shows über **MySpass**.
@@ -30,17 +30,16 @@ Statt zehn verschiedene Einzel-Plugins zu suchen, die halb kaputt sind oder ruck
 
 ## 2. Installation Schritt für Schritt (in 2 Minuten erledigt)
 
-Du brauchst **nur diese eine Datei** aus dem Ordner `releases/`:
-> **`enigma2-plugin-extensions-dmc_2.5_all.deb`**
+Du brauchst **nur die `.deb`-Datei** aus dem Ordner `releases/`.
 
 ### Schritt 1: Datei auf die Dreambox kopieren
-Verbinde dich mit einem FTP-Programm (z. B. *FileZilla* oder *WinSCP*) mit deiner Dreambox (Benutzer: `root`) und schiebe die Datei **`enigma2-plugin-extensions-dmc_2.5_all.deb`** in den Ordner **`/tmp`**.
+Verbinde dich mit einem FTP-Programm (z. B. *FileZilla* oder *WinSCP*) mit deiner Dreambox (Benutzer: `root`) und schiebe die **`.deb`-Datei** in den Ordner **`/tmp`** *(am besten vorher schauen, dass keine anderen alten `.deb`-Dateien mehr in `/tmp` liegen)*.
 
 ### Schritt 2: Drei Befehle ausführen
 Öffne *PuTTY* (oder die Windows-Eingabeaufforderung per `ssh root@IP-DEINER-BOX`), kopiere diese **3 Zeilen** nacheinander hinein und drücke jeweils **Enter**:
 
 ```sh
-dpkg -i /tmp/enigma2-plugin-extensions-dmc_2.5_all.deb
+dpkg -i /tmp/*.deb
 apt-get update && apt-get -f install -y
 systemctl restart enigma2
 ```
