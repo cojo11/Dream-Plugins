@@ -8,6 +8,7 @@ Aufnahme-Engine, VOD-Downloader und EPG-Timer-Manager für Linea IPTV (DreamOS 2
 from __future__ import unicode_literals
 import os
 import re
+import shutil
 import signal
 import ssl
 import subprocess
@@ -1267,6 +1268,110 @@ def enrich_local_movie(ch, custom_query=None, srv=None, all_cats=None, force=Tru
                 got_plot = True
 
     return bool(got_poster or got_plot), got_poster, got_plot, q_title
+
+
+def get_trash_dir(custom_dir=None):
+    cur_dir = i18n.u8(get_browse_dir(custom_dir))
+    for name in ("trashcan", ".trashcan", ".Trash"):
+        cand = os.path.join(cur_dir, name)
+        if os.path.isdir(cand):
+            return cand
+    return os.path.join(cur_dir, "trashcan")
+
+
+def trash_info(custom_dir=None):
+    tdir = get_trash_dir(custom_dir)
+    if not tdir or not os.path.isdir(tdir):
+        return tdir, 0, 0, 0.0
+    total_files = 0
+    movie_cnt = 0
+    total_bytes = 0
+    try:
+        for root, _dirs, files in os.walk(tdir):
+            for fn in files:
+                total_files += 1
+                if any(fn.lower().endswith(ext) for ext in VIDEO_EXTS):
+                    movie_cnt += 1
+                fp = os.path.join(root, fn)
+                try:
+                    total_bytes += os.path.getsize(fp)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return tdir, movie_cnt, total_files, total_bytes / (1024.0 * 1024.0)
+
+
+def move_to_trash(ch, custom_dir=None):
+    if not ch:
+        return False
+    fp = i18n.u8((ch.get("url") or "").strip())
+    if not fp or not os.path.isfile(fp):
+        return False
+    tdir = get_trash_dir(custom_dir or os.path.dirname(fp))
+    if not os.path.isdir(tdir):
+        try:
+            os.makedirs(tdir)
+        except Exception:
+            return False
+    stem, _ext = os.path.splitext(fp)
+    moved_main = False
+    cands = [
+        fp,
+        stem + ".txt",
+        fp + ".meta",
+        stem + ".jpg",
+        stem + ".png",
+        fp + ".jpg",
+        fp + ".png",
+        stem + "_md.jpg",
+        fp + ".eit",
+        fp + ".cuts",
+        fp + ".ap",
+        fp + ".sc",
+    ]
+    for src in cands:
+        if not os.path.isfile(src):
+            continue
+        dst = os.path.join(tdir, os.path.basename(src))
+        try:
+            shutil.move(src, dst)
+            if src == fp:
+                moved_main = True
+        except Exception:
+            if src == fp:
+                return False
+    return moved_main
+
+
+def empty_trash(custom_dir=None):
+    tdir = get_trash_dir(custom_dir)
+    if not tdir or not os.path.isdir(tdir):
+        return 0, 0.0
+    removed = 0
+    freed = 0
+    for fn in os.listdir(tdir):
+        p = os.path.join(tdir, fn)
+        try:
+            if os.path.isdir(p):
+                for root, _dirs, files in os.walk(p):
+                    for sf in files:
+                        try:
+                            freed += os.path.getsize(os.path.join(root, sf))
+                            removed += 1
+                        except Exception:
+                            pass
+                shutil.rmtree(p, True)
+            elif os.path.isfile(p):
+                try:
+                    freed += os.path.getsize(p)
+                except Exception:
+                    pass
+                os.remove(p)
+                removed += 1
+        except Exception:
+            pass
+    return removed, freed / (1024.0 * 1024.0)
 
 
 def enrich_missing_local_movies(custom_dir=None, srv=None, all_cats=None, progress_cb=None):

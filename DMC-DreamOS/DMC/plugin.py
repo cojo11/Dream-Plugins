@@ -1091,7 +1091,7 @@ class LineaMCMainScreen(Screen):
         self._load_seq = 0
         self._logo_url = ""
 
-        self["brand"] = Label("DMC · DreamMultiMediaCenter v2.3")
+        self["brand"] = Label("DMC · DreamMultiMediaCenter v2.4")
         self["portal_badge"] = Label("")
         self["dl_badge"] = Label("")
         self["clock"] = Label("")
@@ -1670,12 +1670,35 @@ class LineaMCMainScreen(Screen):
         self.session.openWithCallback(_after_cats, DMCCatFilterScreen, portale.get_categories())
 
     def open_menu(self):
-        opts = [
+        opts = []
+        cur = self["item_list"].current_raw()
+        it = cur.get("it") if cur else None
+        in_movies = (self.current_portal_id == "cat:movies")
+        sel_movie = it if (in_movies and it and it.get("mc_kind") == "hdd_movie") else None
+
+        if sel_movie:
+            m_name = mc_store.u8(sel_movie.get("name") or os.path.basename(sel_movie.get("url") or "Film"))
+            opts.append(("Film in Papierkorb verschieben: %s" % m_name, "mv_trash"))
+            opts.append(("Film endgültig löschen: %s" % m_name, "mv_delete"))
+            opts.append(("Cover & Beschreibung laden: %s" % m_name, "mv_enrich_one"))
+            opts.append(("Cover & Beschreibung mit Titel-Suche laden", "mv_enrich_custom"))
+
+        if in_movies:
+            opts.append(("Fehlende Cover & Beschreibungen (alle) laden", "mv_enrich_all"))
+            _td, _mcnt, tfiles, tmb = iptv_aufnahmen.trash_info()
+            if tfiles > 0:
+                t_lbl = ("%.1f GB" % (tmb / 1024.0)) if tmb >= 1024.0 else ("%.0f MB" % tmb)
+                opts.append(("Papierkorb leeren (%d Dateien · %s)" % (tfiles, t_lbl), "mv_empty_trash"))
+            else:
+                opts.append(("Papierkorb leeren (leer)", "mv_empty_trash"))
+            opts.append(("Ordner wechseln (%s)" % mc_store.u8(iptv_aufnahmen.get_browse_dir()), "mv_folder"))
+
+        opts.extend([
             ("Kategorien ein- / ausblenden", "cat_filter"),
             ("Alle Mediatheken & Netzkino durchsuchen", "search_all"),
             ("YouTube öffnen", "yt"),
             ("IPTV öffnen", "iptv"),
-        ]
+        ])
         if portale._load_mp_bridge():
             opts.append(("MediaPortal starten", "mp"))
 
@@ -1683,7 +1706,21 @@ class LineaMCMainScreen(Screen):
             if not sel:
                 return
             act = sel[1]
-            if act == "cat_filter":
+            if act == "mv_trash" and sel_movie:
+                self._trash_hdd_movie(sel_movie)
+            elif act == "mv_delete" and sel_movie:
+                self._delete_hdd_movie(sel_movie)
+            elif act == "mv_enrich_one" and sel_movie:
+                self._hdd_enrich_one(sel_movie)
+            elif act == "mv_enrich_custom" and sel_movie:
+                self._prompt_hdd_enrich(sel_movie)
+            elif act == "mv_enrich_all":
+                self._hdd_enrich_all()
+            elif act == "mv_empty_trash":
+                self._empty_hdd_trash()
+            elif act == "mv_folder":
+                self._open_hdd_folder_browser()
+            elif act == "cat_filter":
                 self.open_cat_filter()
             elif act == "search_all":
                 self.open_search()
@@ -1694,7 +1731,8 @@ class LineaMCMainScreen(Screen):
             elif act == "mp":
                 self._run_mp_action("open")
 
-        self.session.openWithCallback(_on_pick, ChoiceBox, title="DMC - DreamMultiMediaCenter", list=opts)
+        ttl = "Movieplayer · Optionen" if in_movies else "DMC - DreamMultiMediaCenter"
+        self.session.openWithCallback(_on_pick, ChoiceBox, title=ttl, list=opts)
 
     def _run_mp_action(self, act):
         br = portale._load_mp_bridge()
@@ -1789,13 +1827,75 @@ class LineaMCMainScreen(Screen):
 
         iptv_plugin.ask_resume_and_play(self.session, it, _launch)
 
+    def _prompt_hdd_enrich(self, ch):
+        q_def, _yr = iptv_aufnahmen.clean_movie_query(ch.get("name") or "")
+
+        def on_kb(txt):
+            if txt is not None and txt.strip():
+                self._hdd_enrich_one(ch, custom_title=txt.strip())
+
+        self.session.openWithCallback(on_kb, VirtualKeyBoard, title=iptv_i18n.T("meta_prompt_title"), text=mc_store.u8(q_def))
+
+    def _trash_hdd_movie(self, ch):
+        nm = mc_store.u8(ch.get("name") or os.path.basename(ch.get("url") or ""))
+
+        def on_conf(ok):
+            if not ok:
+                return
+            if iptv_aufnahmen.move_to_trash(ch):
+                self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
+                self.session.open(MessageBox, "In den Papierkorb verschoben:\n%s" % nm, MessageBox.TYPE_INFO, timeout=2)
+            else:
+                self.session.open(MessageBox, "Fehler beim Verschieben in den Papierkorb:\n%s" % nm, MessageBox.TYPE_ERROR, timeout=3)
+
+        self.session.openWithCallback(on_conf, MessageBox, "Film in den Papierkorb verschieben?\n\n%s" % nm, MessageBox.TYPE_YESNO)
+
+    def _delete_hdd_movie(self, ch):
+        nm = mc_store.u8(ch.get("name") or os.path.basename(ch.get("url") or ""))
+
+        def on_conf(ok):
+            if not ok:
+                return
+            if iptv_aufnahmen.delete_local_movie(ch):
+                self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
+                self.session.open(MessageBox, iptv_i18n.T("rec_deleted") % nm, MessageBox.TYPE_INFO, timeout=2)
+            else:
+                self.session.open(MessageBox, iptv_i18n.T("rec_delete_err") % nm, MessageBox.TYPE_ERROR, timeout=3)
+
+        self.session.openWithCallback(on_conf, MessageBox, iptv_i18n.T("rec_delete_confirm") % nm, MessageBox.TYPE_YESNO)
+
+    def _empty_hdd_trash(self):
+        tdir, mcnt, fcnt, tmb = iptv_aufnahmen.trash_info()
+        if fcnt <= 0:
+            self.session.open(MessageBox, "Der Papierkorb ist bereits leer:\n%s" % mc_store.u8(tdir), MessageBox.TYPE_INFO, timeout=2)
+            return
+        sz_txt = ("%.1f GB" % (tmb / 1024.0)) if tmb >= 1024.0 else ("%.0f MB" % tmb)
+
+        def on_conf(ok):
+            if not ok:
+                return
+            rem, freed_mb = iptv_aufnahmen.empty_trash()
+            f_txt = ("%.1f GB" % (freed_mb / 1024.0)) if freed_mb >= 1024.0 else ("%.0f MB" % freed_mb)
+            self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
+            self.session.open(MessageBox, "Papierkorb geleert!\n%d Dateien gelöscht (%s frei)." % (rem, f_txt), MessageBox.TYPE_INFO, timeout=3)
+
+        self.session.openWithCallback(
+            on_conf,
+            MessageBox,
+            "Papierkorb jetzt endgültig leeren?\n\nOrdner: %s\nFilme: %d  ·  Dateien gesamt: %d (%s)" % (mc_store.u8(tdir), mcnt, fcnt, sz_txt),
+            MessageBox.TYPE_YESNO,
+        )
+
     def _open_hdd_meta_menu(self, ch):
+        _td, _mc, fcnt, _tmb = iptv_aufnahmen.trash_info()
         opts = [
             (iptv_i18n.T("meta_fetch_one"), "one"),
             (iptv_i18n.T("meta_fetch_custom"), "custom"),
             (iptv_i18n.T("meta_fetch_all"), "all"),
             (iptv_i18n.T("meta_show_info"), "info"),
+            ("In Papierkorb verschieben", "trash"),
             (iptv_i18n.T("act_rec_delete"), "delete"),
+            ("Papierkorb leeren (%d)" % fcnt, "empty_trash"),
         ]
 
         def on_pick(sel):
@@ -1805,30 +1905,17 @@ class LineaMCMainScreen(Screen):
             if act == "one":
                 self._hdd_enrich_one(ch)
             elif act == "custom":
-                q_def, _yr = iptv_aufnahmen.clean_movie_query(ch.get("name") or "")
-
-                def on_kb(txt):
-                    if txt is not None and txt.strip():
-                        self._hdd_enrich_one(ch, custom_title=txt.strip())
-
-                self.session.openWithCallback(on_kb, VirtualKeyBoard, title=iptv_i18n.T("meta_prompt_title"), text=mc_store.u8(q_def))
+                self._prompt_hdd_enrich(ch)
             elif act == "all":
                 self._hdd_enrich_all()
             elif act == "info":
                 self.session.open(iptv_plugin.LineaEventInfoScreen, ch, iptv_speicher.server_active(), [])
+            elif act == "trash":
+                self._trash_hdd_movie(ch)
             elif act == "delete":
-                nm = mc_store.u8(ch.get("name") or os.path.basename(ch.get("url") or ""))
-
-                def on_conf(ok):
-                    if not ok:
-                        return
-                    if iptv_aufnahmen.delete_local_movie(ch):
-                        self._reload_hdd_movies(keep_idx=self["item_list"].getSelectedIndex())
-                        self.session.open(MessageBox, iptv_i18n.T("rec_deleted") % nm, MessageBox.TYPE_INFO, timeout=2)
-                    else:
-                        self.session.open(MessageBox, iptv_i18n.T("rec_delete_err") % nm, MessageBox.TYPE_ERROR, timeout=3)
-
-                self.session.openWithCallback(on_conf, MessageBox, iptv_i18n.T("rec_delete_confirm") % nm, MessageBox.TYPE_YESNO)
+                self._delete_hdd_movie(ch)
+            elif act == "empty_trash":
+                self._empty_hdd_trash()
 
         self.session.openWithCallback(on_pick, ChoiceBox, title=iptv_i18n.T("meta_menu_title") % mc_store.u8(ch.get("name") or ""), list=opts)
 

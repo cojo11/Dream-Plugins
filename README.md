@@ -1,87 +1,122 @@
-# DMC – DreamMultiMediaCenter (Anleitung für Dummies)
+# DMC – DreamMultiMediaCenter (Anleitung & Tastenbelegung für Dummies)
 
 **Kurz gesagt:** DMC ist **ein einzelnes Haupt-Plugin** für deine Dreambox (OE 2.5 & OE 2.6).  
-Du bekommst damit alles auf einen Blick – ohne zehn verschiedene Plugins öffnen zu müssen:
+Alles steckt sauber an einem Ort:
 - **Mediatheken:** ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF, SRF, BR, WDR, NDR, SWR, MDR, HR, DW, funk, Netzkino & MySpass
-- **YouTube (1080p):** inklusive Suche, deinen Konto-Abos, Playlists & Download auf Festplatte
-- **Webradio:** deutsche Radiosender
-- **IPTV (Linea):** Live-TV, Filme (VOD), Serien, EPG & Aufnahmen (alles schon eingebaut!)
-- **Movieplayer:** spielt deine Aufnahmen und Filme von `/media/hdd/movie/` direkt ab
-- **Optional:** **MediaPortal-Button**, falls du das Zusatzpaket `dmc-mp` installierst
+- **YouTube (1080p):** inklusive Suche, deinen Konto-Abos (ohne PC per Handy-Code), Playlists & MP4-Download auf Festplatte
+- **Webradio:** deutsche Radiosender (mit eigenem Radio-Hintergrund)
+- **IPTV (Linea):** Live-TV, Filme (VOD), Serien, EPG, Aufnahmen & Timer – **alles fest eingebaut** (kein separates `LineaIPTV` nötig)
+- **Movieplayer:** spielt deine Aufnahmen & Filme von `/media/hdd/movie/` ab (inkl. Cover/Beschreibung laden, Löschen & Papierkorb leeren)
+- **Optional:** **MediaPortal-Button**, wenn zusätzlich `dmc-mp` + `MediaPortal` installiert sind
 
 ---
 
-## Welche Datei brauche ich?
+## Welche Datei brauche ich? (`releases/`)
 
-Im Ordner [`releases/`](releases/) liegen vier Dateien:
-
-1. **`enigma2-plugin-extensions-dmc_2.3_all.deb`** → **Das Hauptpaket (nimm dieses!)**  
-   Enthält alles (Mediatheken, Radio, YouTube 1080p, IPTV, Movieplayer).  
-   Du musst **kein** LineaIPTV und **kein** YouTube-Einzelplugin extra installieren.
-2. **`enigma2-plugin-extensions-dmc-mp_1.0_all.deb`** → **Nur wenn du MediaPortal in DMC als Button willst**  
-   Braucht `DMC` (ab 2.3) und ein installiertes `MediaPortal` (bzw. das MediaPortal-Repo).
-3. **`enigma2-plugin-extensions-dmc_2.1_ohne_yt_all.deb`** → **Ersatz/Backup ohne YouTube**  
-   Nur falls du jemals die ältere Version ohne YouTube zurückspielen willst.
-4. **`enigma2-plugin-extensions-dmcyt_1.6_all.deb`** → **Nur YouTube einzeln**  
-   Nur zum separaten Testen, falls du kein komplettes DMC willst.
+1. **`enigma2-plugin-extensions-dmc_2.4_all.deb`** → **Das Hauptpaket (nimm dieses!)**  
+   Enthält alles (Mediatheken, Radio, YouTube 1080p, IPTV, Movieplayer, Kategorien-Filter, Papierkorb & Cover-Downloader).
+2. **`enigma2-plugin-extensions-dmc-mp_1.0_all.deb`** → **Optionales Add-on für MediaPortal-Button**  
+   Erfordert `DMC` (`>= 2.3`) und ein installiertes `MediaPortal` (bzw. das MediaPortal-Repo).
+3. **`enigma2-plugin-extensions-dmc_2.1_ohne_yt_all.deb`** → **Backup ohne YouTube**
+4. **`enigma2-plugin-extensions-dmcyt_1.6_all.deb`** → **YouTube als reines Einzelplugin (falls jemand kein DMC möchte)**
 
 ---
 
-## Schritt 1: Auf der Dreambox installieren
+## Installation auf der Dreambox (3 Befehle)
 
-Kopiere die gewünschte `.deb`-Datei per FTP (z. B. FileZilla / WinSCP) in den Ordner **`/tmp/`** auf deiner Dreambox und verbinde dich per SSH/Telnet (z. B. PuTTY).
+`.deb`-Datei per FTP nach `/tmp/` kopieren, per SSH/Telnet verbinden:
 
-### Komplett-Installation (DMC inkl. YouTube & IPTV)
 ```sh
-dpkg -i /tmp/enigma2-plugin-extensions-dmc_2.3_all.deb
+dpkg -i /tmp/enigma2-plugin-extensions-dmc_2.4_all.deb
 apt-get update && apt-get -f install -y
 systemctl restart enigma2
 ```
-*(Wichtig: Die Zeile `apt-get -f install -y` holt automatisch alles nach, was der Box noch fehlt – z. B. `ffmpeg` oder Python-Pakete.)*
+*(Der zweite Befehl installiert automatisch alle fehlenden Abhängigkeiten wie `ffmpeg`, `gstreamer1.0-plugins-*` und Python-Module mit.)*
 
-### Optional: MediaPortal-Button dazu
+Optionales MediaPortal-Add-on danach (falls gewünscht):
 ```sh
 dpkg -i /tmp/enigma2-plugin-extensions-dmc-mp_1.0_all.deb
 apt-get -f install -y
 systemctl restart enigma2
 ```
-> **Hinweis:** Der Punkt „MediaPortal“ erscheint in DMC nur, wenn MediaPortal auch wirklich auf der Box installiert ist.
+*(Der Punkt „MediaPortal“ erscheint nur dann in DMC, wenn MediaPortal unter `/usr/lib/enigma2/python/Plugins/Extensions/MediaPortal/` wirklich vorhanden ist.)*
 
 ---
 
-## Schritt 2: Bedienung mit der Fernbedienung (ganz einfach)
+## Alle Tastenbelegungen auf einen Blick
 
-Öffne auf der Dreambox **Menü → Erweiterungen → DMC - DreamMultiMediaCenter**.
-
-- **Links / Rechts (`<` / `>`):** zwischen Kategorien (links) und Inhalt (Mitte) wechseln
-- **Hoch / Runter + OK:** auswählen & starten
-- **GELB:** Suche (Mediatheken oder YouTube durchsuchen)
-- **GRÜN:** Video auf die Festplatte (`/media/hdd/movie/`) herunterladen
-- **BLAU:** als Favorit speichern (bzw. im Movieplayer als „Gesehen“ markieren)
-- **INFO (auf einem Video/Film):** zeigt Beschreibung, Laufzeit & Bewertung
-  - Bei YouTube-Videos kannst du im INFO-Fenster mit **ROT** den **Kanal direkt abonnieren**!
-- **EXIT / ROT:** einen Schritt zurück bzw. schließen
-
-### Kategorien ausblenden (z. B. wenn du etwas nicht brauchst)
-Du willst z. B. „Sport“ oder „Radio“ ausblenden?
-1. Geh mit dem Cursor in die **linke Spalte** und drücke **INFO**  
-   *(oder drücke irgendwo **MENÜ** → „Kategorien ein- / ausblenden“)*.
-2. Mit **OK** schaltest du jede Kategorie an (`√`) oder aus (`x`).
-3. Mit **BLAU** machst du wieder alle sichtbar.
-4. Mit **GRÜN** (oder **EXIT**) speichern.
+### 1. DMC Hauptübersicht (Mediatheken, Radio, Movieplayer & Startmenü)
+| Taste | Funktion |
+| :--- | :--- |
+| **Hoch / Runter** | In der Liste navigieren |
+| **Links / Rechts (`<` / `>`)** | Zwischen **linker Spalte** (Kategorien) und **mittlerer Spalte** (Inhalt) wechseln |
+| **Bouquet + / − (`CH+` / `CH−`)** | Seitenweise hoch / runter blättern |
+| **OK** | Kategorie / Ordner / Portal öffnen oder Video / Radio direkt abspielen |
+| **INFO** *(auf linker Spalte)* | **Kategorien ein- / ausblenden** (wie beim IPTV!) |
+| **INFO** *(auf Video / Beitrag)* | **Detail-Fenster** mit vollständiger Beschreibung, Dauer & Bewertung öffnen |
+| **INFO** *(im Movieplayer auf einem Film)* | Film-Aktionen öffnen (**Cover & Beschreibung laden**, In Papierkorb, Endgültig löschen, Papierkorb leeren) |
+| **INFO** *(im Movieplayer auf `... [Ordner]`)* | Fehlende Cover & Beschreibungen für **alle Filme** im Ordner laden |
+| **MENÜ** | **Optionen öffnen** *(im Movieplayer: Film in Papierkorb, Film endgültig löschen, Cover & Beschreibung laden, **Papierkorb leeren**, Ordner wechseln; sonst: Kategorien-Filter, Suche, YouTube, IPTV, MediaPortal)* |
+| **GELB** | **Suche** über alle Mediatheken & Netzkino |
+| **GRÜN** | MP4-Download auf Festplatte (`/media/hdd/movie/`) |
+| **BLAU** | **Favorit** speichern/entfernen *(im Movieplayer: Film als **„Gesehen“** markieren)* |
+| **ROT / EXIT** | Einen Ordner zurück bzw. DMC beenden |
 
 ---
 
-## Schritt 3: Bei YouTube mit deinem Konto anmelden (ohne PC!)
-
-1. Öffne in DMC links **„YouTube“** → **„Meine Abos & Konto“** → **„Mit Handy anmelden (einfacher TV-Code)“**.
-2. Auf dem Fernseher stehen jetzt eine Adresse (**`google.com/device`**) und ein **Code** (z. B. `ABCD-EFGH`).
-3. Öffne **`google.com/device`** im Browser auf deinem **Handy**, tippe den Code ein und tippe auf **„Zulassen“**.
-4. Fertig! Nach wenigen Sekunden lädt die Box automatisch deine abonnierten Kanäle, „Später ansehen“ und deine Playlists (und bleibt angemeldet).
+### 2. Im Video-Player (Mediatheken, Movieplayer, IPTV & YouTube)
+| Taste | Funktion |
+| :--- | :--- |
+| **OK** | **Infobar** (Laufzeit, Auflösung, Restzeit, Fortschritt) ein-/ausblenden |
+| **PLAY / PAUSE** | Wiedergabe pausieren / fortsetzen |
+| **Links / Rechts** *(bzw. `<</>>`)* | **15 Sek. zurück** / **30 Sek. vor** springen *(manuell ±60 Sek.)* |
+| **1 / 3** | **15 Sek. zurück / vor** *(bei YouTube: **10 Sek. zurück / vor**)* |
+| **4 / 6** | **1 Min. zurück / vor** |
+| **7 / 9** | **5 Min. zurück / vor** |
+| **AUDIO** | Tonspur wählen |
+| **GRÜN / UNTERTITEL** | Untertitel umschalten *(in Mediatheken & IPTV)* |
+| **INFO** | Ausführliche Beschreibung zum laufenden Video / Film anzeigen |
+| **EXIT / ROT / STOP** | Wiedergabe beenden (Fortschritt wird automatisch für *„Weiterschauen“* gemerkt) |
 
 ---
 
-## Ordner für Entwickler / Selbst-Bauer
-- `DMC-DreamOS/` – Hauptplugin (`DMC` + eingebautes `iptv/` + `yt/`)
-- `DMCMP-DreamOS/` – Optionales Add-on (`dmc-mp`)
-- `DMCYouTube-DreamOS/` – Eigenständiges YouTube-Einzelplugin (`dmcyt`)
+### 3. Im YouTube-Bereich
+| Taste | Funktion |
+| :--- | :--- |
+| **OK** | Video abspielen / Kategorie bzw. Suche öffnen / Konto verbinden |
+| **GELB** | **YouTube durchsuchen** (mit gespeichertem Suchverlauf) |
+| **GRÜN** | Video als **MP4 (1080p) inkl. Poster & Beschreibung auf HDD** (`/media/hdd/movie/`) speichern |
+| **BLAU** | Zu **YouTube-Favoriten** hinzufügen / entfernen |
+| **INFO** | Detail-Fenster öffnen → dort: **ROT = Kanal direkt abonnieren**, **GELB = Ähnliche Videos**, **GRÜN = MP4 laden**, **BLAU = Favorit** |
+| **ROT / EXIT** | Ordner hoch / zurück zu DMC |
+
+#### YouTube-Konto anmelden (ganz ohne PC!)
+1. In DMC auf **YouTube → Meine Abos & Konto → Mit Handy anmelden (einfacher TV-Code)**.
+2. Auf dem **Handy** im Browser **`google.com/device`** öffnen, den am TV gezeigten Code eintippen und **„Zulassen“** drücken.
+3. Kurz warten — deine abonnierten Kanäle, „Später ansehen“ und Playlists erscheinen automatisch.
+
+---
+
+### 4. Im IPTV-Bereich (Linea)
+| Taste | Funktion |
+| :--- | :--- |
+| **OK** | Sender / Film / Serie starten *(in Server-Verwaltung: Server wählen)* |
+| **INFO** *(linke Spalte)* | **IPTV-Kategorien & Sender ein-/ausblenden** |
+| **INFO** *(mittlere Spalte)* | Sendungs- / EPG- / VOD-Details öffnen |
+| **GELB** | IPTV-Suche |
+| **BLAU** | Sender / VOD / Serie zu IPTV-Favoriten hinzufügen |
+| **REC** | Aufnahme starten / VOD-Download auf HDD |
+| **PVR** | **Aufnahmen & Filme** auf der Festplatte öffnen |
+| **MENÜ** | **IPTV-Einstellungen** (RAM-Puffer, Aufnahmepfad, Boot-Start usw.) |
+| **ROT** | **Server / M3U-Listen** verwalten |
+| **TIMER** | Aufnahme- & Timer-Manager |
+
+---
+
+### 5. Im Fenster „Kategorien ein- / ausblenden“
+| Taste | Funktion |
+| :--- | :--- |
+| **OK** | Kategorie an (`√`) oder aus (`x`) schalten |
+| **BLAU** *(oder GELB)* | **Alle Kategorien** wieder einblenden |
+| **GRÜN / EXIT** | Auswahl **speichern** und zurück |
+| **ROT** | Änderungen **verwerfen** |
