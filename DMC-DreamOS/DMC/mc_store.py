@@ -5,13 +5,33 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 
-DATA_DIR = "/data/dmc"
+DATA_DIR = "/data/dmc" if os.path.isdir("/data") else "/etc/enigma2/dmc"
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-LOGO_CACHE = os.path.join(DATA_DIR, "thumbs")
-DMC_VERSION = "2.7"
+TMP_CACHE_ROOT = "/tmp/dmc_cache"
+LOGO_CACHE = os.path.join(TMP_CACHE_ROOT, "thumbs")
+ALL_TMP_CACHE_DIRS = (
+    os.path.join(TMP_CACHE_ROOT, "thumbs"),
+    os.path.join(TMP_CACHE_ROOT, "yt_thumbs"),
+    os.path.join(TMP_CACHE_ROOT, "iptv_logos"),
+    os.path.join(TMP_CACHE_ROOT, "epg"),
+)
+LEGACY_FLASH_CACHE_DIRS = (
+    "/data/lineaiptv/epg",
+    "/etc/enigma2/lineaiptv/epg",
+    "/data/lineaiptv/logos",
+    "/etc/enigma2/lineaiptv/logos",
+    "/data/dmc/thumbs",
+    "/etc/enigma2/dmc/thumbs",
+    "/data/dmc_yt/thumbs",
+    "/etc/enigma2/dmc_yt/thumbs",
+    "/data/lineamediacenter",
+    "/etc/enigma2/lineamediacenter",
+)
+DMC_VERSION = "2.8"
 DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
 _LOCK = threading.Lock()
 
@@ -48,16 +68,16 @@ def _ensure_dirs():
 
 
 def default_rec_dir():
-    try:
-        lp = "/data/lineaiptv/settings.json"
-        if os.path.isfile(lp):
-            with open(lp, "rb") as f:
-                cfg = json.loads(f.read().decode("utf-8"))
-            rd = (cfg.get("rec_dir") or "").strip()
-            if rd and os.path.isdir(rd):
-                return rd
-    except Exception:
-        pass
+    for lp in ("/data/lineaiptv/settings.json", "/etc/enigma2/lineaiptv/settings.json"):
+        try:
+            if os.path.isfile(lp):
+                with open(lp, "rb") as f:
+                    cfg = json.loads(f.read().decode("utf-8"))
+                rd = (cfg.get("rec_dir") or "").strip()
+                if rd and os.path.isdir(rd):
+                    return rd
+        except Exception:
+            pass
     for d in ("/media/hdd/movie", "/media/hdd", "/media/usb/movie", "/media/usb"):
         if os.path.isdir(d):
             return d
@@ -264,10 +284,65 @@ def save_dmc_settings(cfg):
     return cur
 
 
+def cleanup_legacy_caches():
+    """Entfernt alte EPG-, Logo- und Vorschaubilder-Reste aus dem Flash (/data & /etc/enigma2)."""
+    for ldir in LEGACY_FLASH_CACHE_DIRS:
+        if os.path.exists(ldir):
+            try:
+                shutil.rmtree(ldir, ignore_errors=True)
+            except Exception:
+                pass
+
+
+def prune_tmp_caches(max_img_mb=35):
+    """Hält die Bilder- und EPG-Caches in /tmp/dmc_cache schlank."""
+    now = time.time()
+    epg_dir = os.path.join(TMP_CACHE_ROOT, "epg")
+    if os.path.isdir(epg_dir):
+        try:
+            for fn in os.listdir(epg_dir):
+                fp = os.path.join(epg_dir, fn)
+                if os.path.isfile(fp) and (now - os.path.getmtime(fp)) > 6 * 3600:
+                    try:
+                        os.remove(fp)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    img_files = []
+    total_b = 0
+    for cdir in ALL_TMP_CACHE_DIRS[:3]:
+        if os.path.isdir(cdir):
+            try:
+                for fn in os.listdir(cdir):
+                    fp = os.path.join(cdir, fn)
+                    if os.path.isfile(fp):
+                        sz = os.path.getsize(fp)
+                        mt = os.path.getmtime(fp)
+                        total_b += sz
+                        img_files.append((mt, sz, fp))
+            except Exception:
+                pass
+
+    limit_b = int(max_img_mb * 1024 * 1024)
+    if total_b > limit_b:
+        target_b = int(max_img_mb * 0.7 * 1024 * 1024)
+        img_files.sort(key=lambda x: x[0])
+        for _mt, sz, fp in img_files:
+            if total_b <= target_b:
+                break
+            try:
+                os.remove(fp)
+                total_b -= sz
+            except Exception:
+                pass
+
+
 def thumbs_cache_info():
     cnt = 0
     total_b = 0
-    for cdir in (LOGO_CACHE, "/data/dmc_yt/thumbs"):
+    for cdir in ALL_TMP_CACHE_DIRS:
         if os.path.isdir(cdir):
             try:
                 for fn in os.listdir(cdir):
@@ -281,8 +356,9 @@ def thumbs_cache_info():
 
 
 def clear_thumbs_cache():
+    cleanup_legacy_caches()
     removed = 0
-    for cdir in (LOGO_CACHE, "/data/dmc_yt/thumbs"):
+    for cdir in ALL_TMP_CACHE_DIRS:
         if os.path.isdir(cdir):
             try:
                 for fn in os.listdir(cdir):

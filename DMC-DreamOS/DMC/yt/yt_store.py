@@ -8,11 +8,11 @@ import re
 import threading
 import time
 
-DATA_DIR = "/data/dmc_yt"
+DATA_DIR = "/data/dmc_yt" if os.path.isdir("/data") else "/etc/enigma2/dmc_yt"
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
 COOKIES_FILE = os.path.join(DATA_DIR, "cookies.json")
 OAUTH_FILE = os.path.join(DATA_DIR, "oauth.json")
-LOGO_CACHE = os.path.join(DATA_DIR, "thumbs")
+LOGO_CACHE = "/tmp/dmc_cache/yt_thumbs"
 _LOCK = threading.Lock()
 
 
@@ -48,16 +48,16 @@ def _ensure_dirs():
 
 
 def default_rec_dir():
-    try:
-        lp = "/data/lineaiptv/settings.json"
-        if os.path.isfile(lp):
-            with open(lp, "rb") as f:
-                cfg = json.loads(f.read().decode("utf-8"))
-            rd = (cfg.get("rec_dir") or "").strip()
-            if rd and os.path.isdir(rd):
-                return rd
-    except Exception:
-        pass
+    for lp in ("/data/lineaiptv/settings.json", "/etc/enigma2/lineaiptv/settings.json"):
+        try:
+            if os.path.isfile(lp):
+                with open(lp, "rb") as f:
+                    cfg = json.loads(f.read().decode("utf-8"))
+                rd = (cfg.get("rec_dir") or "").strip()
+                if rd and os.path.isdir(rd):
+                    return rd
+        except Exception:
+            pass
     for d in ("/media/hdd/movie", "/media/hdd", "/media/usb/movie", "/media/usb"):
         if os.path.isdir(d):
             return d

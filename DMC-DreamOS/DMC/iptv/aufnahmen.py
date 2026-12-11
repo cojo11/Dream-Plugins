@@ -96,9 +96,15 @@ def _free_gb(path):
         return 0.0
 
 
+def _has_large_data_part():
+    return os.path.isdir("/data") and (_free_gb("/data") >= 2.0)
+
+
 def ensure_rec_dir(custom_dir=None):
     st = speicher.get_settings()
-    cand = [custom_dir or st.get("rec_dir") or "/media/hdd/movie", "/media/hdd/movie", "/media/usb/movie", "/data/movie"]
+    cand = [custom_dir or st.get("rec_dir") or "/media/hdd/movie", "/media/hdd/movie", "/media/usb/movie"]
+    if _has_large_data_part():
+        cand.append("/data/movie")
     for d in cand:
         if not d:
             continue
@@ -134,7 +140,9 @@ def set_browse_dir(path):
 
 def rec_dir_choices():
     st = speicher.get_settings()
-    raw = [st.get("rec_dir") or "", "/media/hdd/movie", "/media/usb/movie", "/data/movie"]
+    raw = [st.get("rec_dir") or "", "/media/hdd/movie", "/media/usb/movie"]
+    if _has_large_data_part():
+        raw.append("/data/movie")
     out = []
     seen = set()
     for d in raw:
@@ -153,7 +161,8 @@ def rec_dir_choices():
         lbl = ("%s (%.0f GB frei)" % (i18n.to_unicode(dp), gb)) if gb >= 1.0 else i18n.to_unicode(dp)
         out.append((i18n.u8(lbl), dp))
     if not out:
-        out.append((i18n.u8("/data/movie"), i18n.u8("/data/movie")))
+        fb = "/data/movie" if _has_large_data_part() else "/tmp"
+        out.append((i18n.u8(fb), i18n.u8(fb)))
     return out
 
 

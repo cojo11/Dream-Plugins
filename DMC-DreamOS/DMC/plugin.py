@@ -1359,7 +1359,7 @@ class DMCSettingsScreen(Screen):
             {"label": "Aufnahme- & Download-Ordner   ·   %s" % rec_dir, "act": "rec_dir"},
             {"label": "▸ Aufnahme- & Timer-Manager (%d aktiv · %d Timer) …" % (act_c, tm_c), "act": "rec_mgr"},
             {"label": "Timer Vorlauf / Nachlauf   ·   %d / %d Min." % (pre_m, post_m), "act": "timer_pad"},
-            {"label": "Vorschaubilder-Cache leeren   ·   %d Bilder (%.1f MB)" % (c_cnt, c_mb), "act": "clear_cache"},
+            {"label": "Temporären Cache (/tmp: Bilder & EPG) leeren   ·   %d Dateien (%.1f MB)" % (c_cnt, c_mb), "act": "clear_cache"},
             {"label": "── PLAYER & IPTV (LINEA) ──", "is_header": True},
             {"label": "▸ IPTV Server & M3U-Listen verwalten (%d gespeichert) …" % len(iptv_speicher.servers_all()), "act": "servers"},
             {"label": "Stream RAM-Puffer   ·   %s" % buf_lbl, "act": "buffer"},
@@ -1551,7 +1551,7 @@ class DMCSettingsScreen(Screen):
         elif act == "clear_cache":
             rem = mc_store.clear_thumbs_cache()
             self._render(keep=idx)
-            self.session.open(MessageBox, "Vorschaubilder-Cache geleert (%d Dateien entfernt)." % rem, MessageBox.TYPE_INFO, timeout=2)
+            self.session.open(MessageBox, "Temporärer Cache in /tmp geleert (%d Dateien entfernt)." % rem, MessageBox.TYPE_INFO, timeout=2)
 
 
 # ================================================================ Hauptscreen
@@ -2578,6 +2578,15 @@ def sessionstart(reason, **kwargs):
 def autostart(reason, **kwargs):
     if reason == 0:
         iptv_aufnahmen.ensure_scheduler_started()
+        def _bg_housekeeping():
+            try:
+                mc_store.cleanup_legacy_caches()
+                mc_store.prune_tmp_caches()
+            except Exception:
+                pass
+        th = threading.Thread(target=_bg_housekeeping)
+        th.daemon = True
+        th.start()
     elif reason == 1:
         iptv_aufnahmen.shutdown_all()
         yt_api.PROXY.stop_active_streams()

@@ -1,5 +1,5 @@
 ========================================================================
-   DMC - DreamMultiMediaCenter v2.7 (DreamOS OE 2.5 & OE 2.6)
+   DMC - DreamMultiMediaCenter v2.8 (DreamOS OE 2.5 & OE 2.6)
    BESCHREIBUNG & BEDIENUNGSANLEITUNG "FUER DUMMIES"
 ========================================================================
 
@@ -126,6 +126,8 @@ E) IPTV-BEREICH (TV -> IPTV)
   Ja (automatisch), Nein (aus) und Manuell (nur auf Rueckfrage / per Klick).
 * Autostart beim Box-Start: Ueber MENUE -> "DMC direkt beim Enigma2-Start
   oeffnen -> Ja" startet DMC auf Wunsch automatisch nach jedem Box-Start.
+* Flash-schonend (ideal auch fuer DM900/DM920): EPG-Daten & Vorschaubilder
+  liegen komplett im schnellen /tmp (RAM) und muellen den Flash nicht zu.
 * DRM-Hinweis: Einzelne wenige Samsung-TV-Plus-Sender sind Widevine-DRM-
   verschluesselt und werden sauber mit Hinweis abgefangen (kein Absturz).
 * Updatesicher: Alle Einstellungen, Favoriten, Server & dein YouTube-Login

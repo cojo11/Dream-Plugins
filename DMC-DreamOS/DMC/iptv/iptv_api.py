@@ -27,8 +27,9 @@ except ImportError:
 from . import i18n
 from . import speicher
 
-LOGO_DIR = os.path.join(speicher.CFG_DIR, "logos")
-EPG_DIR = os.path.join(speicher.CFG_DIR, "epg")
+TMP_CACHE_ROOT = "/tmp/dmc_cache"
+LOGO_DIR = os.path.join(TMP_CACHE_ROOT, "iptv_logos")
+EPG_DIR = os.path.join(TMP_CACHE_ROOT, "epg")
 USER_AGENT = "LineaIPTV/1.1 (DreamOS)"
 
 
@@ -659,19 +660,75 @@ def _ensure_epg_dir():
             pass
 
 
+def _fetch_raw_gzip_bytes(url, timeout=35):
+    """Lädt XMLTV-Daten und liefert sie immer als kompaktes Gzip-Archiv zurück (spart ~90 % Speicher in /tmp)."""
+    raw_url = i18n.u8(url).strip()
+    req = Request(raw_url, headers={
+        "User-Agent": USER_AGENT,
+        "Accept-Encoding": "gzip",
+    })
+    ctx = _ssl_ctx()
+    resp = urlopen(req, timeout=timeout, context=ctx) if ctx else urlopen(req, timeout=timeout)
+    try:
+        data = resp.read()
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+    if not data or len(data) <= 128:
+        return b""
+    if len(data) >= 2 and data[:2] == b"\x1f\x8b":
+        return data
+    buf = io.BytesIO()
+    gz = gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=5)
+    gz.write(data)
+    gz.close()
+    return buf.getvalue()
+
+
+def _prune_epg_tmp():
+    if not os.path.isdir(EPG_DIR):
+        return
+    now = time.time()
+    entries = []
+    try:
+        for fn in os.listdir(EPG_DIR):
+            fp = os.path.join(EPG_DIR, fn)
+            if os.path.isfile(fp):
+                mt = os.path.getmtime(fp)
+                if fn.endswith(".tmp") or (now - mt) >= 6 * 3600:
+                    try:
+                        os.remove(fp)
+                    except Exception:
+                        pass
+                else:
+                    entries.append((mt, fp))
+        if len(entries) > 6:
+            entries.sort(key=lambda x: x[0])
+            for _mt, fp in entries[:-6]:
+                try:
+                    os.remove(fp)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
 def _fetch_xmltv_path(url):
     _ensure_epg_dir()
+    _prune_epg_tmp()
     key = hashlib.md5(i18n.u8(url)).hexdigest()
-    cache_path = os.path.join(EPG_DIR, key + ".xml")
+    cache_path = os.path.join(EPG_DIR, key + ".xml.gz")
     if os.path.exists(cache_path):
         age = time.time() - os.path.getmtime(cache_path)
-        if age < 6 * 3600 and os.path.getsize(cache_path) > 256:
+        if age < 6 * 3600 and os.path.getsize(cache_path) > 128:
             return cache_path
-    data = fetch_bytes(url, timeout=35)
-    if data and len(data) > 256:
+    gz_data = _fetch_raw_gzip_bytes(url, timeout=35)
+    if gz_data and len(gz_data) > 128:
         try:
             with open(cache_path + ".tmp", "wb") as f:
-                f.write(data)
+                f.write(gz_data)
             if os.path.exists(cache_path):
                 os.remove(cache_path)
             os.rename(cache_path + ".tmp", cache_path)
@@ -768,7 +825,7 @@ class EpgStore(object):
                     cpath = _fetch_xmltv_path(u)
                     if my_gen != self._gen or not cpath:
                         continue
-                    f = open(cpath, "rb")
+                    f = gzip.GzipFile(cpath, "rb") if cpath.endswith(".gz") else open(cpath, "rb")
                     ctx = ET.iterparse(f, events=(end_ev,))
                     cnt = 0
                     for _, elem in ctx:

@@ -1,4 +1,4 @@
-# DMC – DreamMultiMediaCenter v2.7 (DreamOS OE 2.5 & OE 2.6)
+# DMC – DreamMultiMediaCenter v2.8 (DreamOS OE 2.5 & OE 2.6)
 ### Beschreibung & Bedienungsanleitung „für Dummies“
 
 ---
@@ -106,5 +106,5 @@ Mit **Pfeil Rechts (`>`)** oder **OK** gehst du in die Mitte, mit **OK** startes
 ## 5. Gut zu wissen
 - **Online-Update direkt am TV (GitHub):** Über **MENÜ → Autoupdate** kannst du wählen zwischen **Ja** *(automatisch prüfen & installieren)*, **Nein** *(aus)* und **Manuell** *(nur auf Rückfrage / per Knopfdruck prüfen)*.
 - **Direkt beim Box-Start öffnen:** Über **MENÜ → DMC direkt beim Enigma2-Start öffnen → Ja** startet DMC auf Wunsch automatisch nach jedem Neustart deiner Dreambox.
-- **DRM-Hinweis:** Einzelne wenige Samsung-TV-Plus-Sender sind Widevine-DRM-verschlüsselt. DMC erkennt sie vorab und zeigt einen Hinweis, statt dass die Box abstürzt.
+- **Flash-Speicher-schonend (ideal auch für DM900 / DM920):** EPG-Daten (komprimiert) sowie sämtliche Vorschaubilder & Senderlogos landen komplett im schnellen `/tmp` (RAM) statt im knappen Flash-Speicher.
 - **Updatesicher:** Alle Einstellungen, Favoriten, Server & dein YouTube-Login bleiben bei Updates erhalten.

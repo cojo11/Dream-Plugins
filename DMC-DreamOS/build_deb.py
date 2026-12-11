@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(BASE, "DMC")
-OUT_DEB = r"C:\Users\MyPC\Desktop\DMC\enigma2-plugin-extensions-dmc_2.7_all.deb"
+OUT_DEB = r"C:\Users\MyPC\Desktop\DMC\enigma2-plugin-extensions-dmc_2.8_all.deb"
 PLUG_DST = "usr/lib/enigma2/python/Plugins/Extensions/DMC"
 
 
@@ -114,20 +114,34 @@ def main():
 
     control = (
         "Package: enigma2-plugin-extensions-dmc\n"
-        "Version: 2.7\n"
+        "Version: 2.8\n"
         "Architecture: all\n"
         "Maintainer: DMC Studio <root@localhost>\n"
         "Section: extra\n"
         "Priority: optional\n"
         "Depends: enigma2, python-core, ffmpeg, gstreamer1.0-plugins-bad-hls, gstreamer1.0-plugins-bad-mpegtsdemux, gstreamer1.0-plugins-bad-faad, gstreamer1.0-plugins-good-souphttpsrc, gstreamer1.0-plugins-good-isomp4, ca-certificates, python-compression, python-crypt, python-datetime, python-email, python-html, python-imaging, python-io, python-json, python-netclient, python-netserver, python-pyopenssl, python-re, python-subprocess, python-threading, python-twisted-core, python-twisted-web, python-xml, python-zlib\n"
-        "Replaces: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp\n"
-        "Conflicts: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp\n"
+        "Replaces: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
+        "Conflicts: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
+        "Provides: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
         "Description: DMC - DreamMultiMediaCenter (DreamOS 2.5 / 2.6)\n"
         " Mediatheken (ARD, ZDF, 3sat, ARTE, ORF, SRF, rbb, SR), YouTube 1080p, Twitch, Pluto/Samsung/Plex EPG, Radio.de, IPTV & Movieplayer\n"
     )
     postinst = (
         "#!/bin/sh\n"
-        "mkdir -p /data/dmc/thumbs /data/dmc_yt/thumbs\n"
+        "if [ -d /data ]; then\n"
+        "  mkdir -p /data/dmc /data/dmc_yt\n"
+        "else\n"
+        "  mkdir -p /etc/enigma2/dmc /etc/enigma2/dmc_yt\n"
+        "fi\n"
+        "mkdir -p /tmp/dmc_cache/thumbs /tmp/dmc_cache/yt_thumbs /tmp/dmc_cache/iptv_logos /tmp/dmc_cache/epg\n"
+        "rm -rf /data/lineaiptv/epg /etc/enigma2/lineaiptv/epg "
+        "/data/lineaiptv/logos /etc/enigma2/lineaiptv/logos "
+        "/data/dmc/thumbs /etc/enigma2/dmc/thumbs "
+        "/data/dmc_yt/thumbs /etc/enigma2/dmc_yt/thumbs "
+        "/data/lineamediacenter /etc/enigma2/lineamediacenter "
+        "/usr/lib/enigma2/python/Plugins/Extensions/LineaMediaCenter "
+        "/usr/lib/enigma2/python/Plugins/Extensions/DMCYouTube "
+        "/usr/lib/enigma2/python/Plugins/Extensions/DMCMediaPortal 2>/dev/null || true\n"
         "chmod -R 755 /usr/lib/enigma2/python/Plugins/Extensions/DMC\n"
         "python -O -m py_compile /usr/lib/enigma2/python/Plugins/Extensions/DMC/*.py /usr/lib/enigma2/python/Plugins/Extensions/DMC/iptv/*.py /usr/lib/enigma2/python/Plugins/Extensions/DMC/yt/*.py >/dev/null 2>&1 || true\n"
         "exit 0\n"
