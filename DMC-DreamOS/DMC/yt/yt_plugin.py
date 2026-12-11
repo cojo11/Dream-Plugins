@@ -277,7 +277,9 @@ class DMCYTPlayerScreen(
 
         def worker():
             try:
-                res = yt_api.resolve_stream(self.item, max_h=1080)
+                from .. import mc_store
+                max_h = int(mc_store.get_dmc_settings().get("yt_max_h") or 1080)
+                res = yt_api.resolve_stream(self.item, max_h=max_h)
                 err = None
             except Exception as e:
                 res, err = None, str(e)

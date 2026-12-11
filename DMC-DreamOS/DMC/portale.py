@@ -174,21 +174,50 @@ PORTALS = [
 ]
 
 CATEGORIES = [
-    {"id": "cat:med", "name": "Mediatheken", "group": "med"},
-    {"id": "cat:vod", "name": "Filme & Comedy", "group": "vod"},
-    {"id": "cat:reg", "name": "Regional / Doku", "group": "reg"},
-    {"id": "cat:fast", "name": "Gratis Live-TV (EPG)", "group": "fast"},
-    {"id": "cat:aud", "name": "Radio & Audiothek", "group": "aud"},
-    {"id": "cat:yt", "name": "YouTube", "group": "yt"},
-    {"id": "cat:twitch", "name": "Twitch", "group": "twitch"},
-    {"id": "cat:iptv", "name": "IPTV", "group": "iptv"},
-    {"id": "cat:movies", "name": "Movieplayer", "group": "movies"},
-    {"id": "cat:mp", "name": "MediaPortal", "group": "mp"},
+    {"id": "cat:tv", "name": "TV", "group": "main"},
+    {"id": "cat:musik", "name": "Musik", "group": "main"},
+    {"id": "cat:social", "name": "Social Media", "group": "main"},
+    {"id": "cat:plugins", "name": "Plugins", "group": "main"},
     {"id": "fav", "name": "Favoriten", "group": "pers"},
     {"id": "recent", "name": "Zuletzt gesehen", "group": "pers"},
 ]
 
-_CAT_NAMES = dict((c["id"], c["name"]) for c in CATEGORIES)
+SUB_CATEGORIES = {
+    "cat:tv": [
+        ("sub:med", "Mediatheken", "cat:med", "Öffentlich-rechtliche Mediatheken: ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF & SRF."),
+        ("sub:vod", "Filme & Comedy", "cat:vod", "Kostenlose Spielfilme bei Netzkino & ganze Comedy-Shows bei MySpass."),
+        ("sub:reg", "Regional / Doku", "cat:reg", "Dritte Programme & Doku: BR, WDR, NDR, SWR, MDR, HR, rbb, SR, DW & funk."),
+        ("sub:fast", "Gratis Live-TV (EPG)", "cat:fast", "Über 400 kostenlose Live-TV-Sender (Pluto TV DE, Samsung TV Plus DE & Plex) mit Live-EPG."),
+        ("sub:iptv", "IPTV (Linea)", "cat:iptv", "Eigene M3U-Listen & Xtream-Server für Live-TV, Filme (VOD), Serien, Aufnahmen & EPG-Timer."),
+    ],
+    "cat:social": [
+        ("sub:yt", "YouTube (1080p)", "cat:yt", "YouTube in bis zu 1080p Full-HD inkl. Suche, Konto-Abos per Handy-Code, Playlists & MP4-Download."),
+        ("sub:twitch", "Twitch (Live)", "cat:twitch", "Twitch 1080p60 Live-Streams: Suche, Top Deutsch, Top Weltweit & Top-25-Spiele."),
+    ],
+    "cat:plugins": [
+        ("sub:movies", "Movieplayer (Festplatte)", "open_movies", "Eigene Aufnahmen & Filme von /media/hdd/movie/ abspielen, Cover & Beschreibung laden, Löschen & Papierkorb leeren."),
+        ("sub:mp", "MediaPortal", "mp_entry", "Startet ein auf der Dreambox installiertes MediaPortal direkt aus DMC heraus."),
+    ],
+}
+
+_CAT_NAMES = {
+    "cat:tv": "TV",
+    "cat:musik": "Musik",
+    "cat:social": "Social Media",
+    "cat:plugins": "Plugins",
+    "cat:med": "Mediatheken",
+    "cat:vod": "Filme & Comedy",
+    "cat:reg": "Regional / Doku",
+    "cat:fast": "Gratis Live-TV (EPG)",
+    "cat:aud": "Radio & Audiothek",
+    "cat:yt": "YouTube",
+    "cat:twitch": "Twitch",
+    "cat:iptv": "IPTV",
+    "cat:movies": "Movieplayer",
+    "cat:mp": "MediaPortal",
+    "fav": "Favoriten",
+    "recent": "Zuletzt gesehen",
+}
 _PORTAL_NAMES = dict((p["id"], p["name"]) for p in PORTALS)
 _WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
@@ -203,6 +232,16 @@ def _load_mp_bridge():
 
 def get_categories():
     return [dict(c) for c in CATEGORIES]
+
+
+def get_filterable_entries():
+    out = []
+    for c in CATEGORIES:
+        cid = c["id"]
+        out.append({"id": cid, "name": c["name"], "is_sub": False})
+        for sid, sname, _target, _plot in SUB_CATEGORIES.get(cid, []):
+            out.append({"id": sid, "name": "   ↳ %s" % sname, "is_sub": True, "parent": cid})
+    return out
 
 
 def load_mp_menu():
@@ -332,6 +371,24 @@ def load_youtube_menu():
 
 
 def load_category(cat_id):
+    hid = set(mc_store.hidden_cats())
+    if cat_id in ("cat:tv", "cat:social", "cat:plugins"):
+        out = []
+        parent_lbl = _CAT_NAMES.get(cat_id, "DMC")
+        for sid, sname, target, plot in SUB_CATEGORIES.get(cat_id, []):
+            if sid in hid or target in hid:
+                continue
+            if target == "open_movies":
+                out.append(_menu_entry("hdd", sname, "open_movies", "hdd", plot=plot, cat_name="%s · Movieplayer" % parent_lbl))
+            elif target == "mp_entry":
+                for mp_it in load_mp_menu():
+                    out.append(mp_it)
+            else:
+                out.append(_menu_entry(target, sname, "sub_cat", target, plot=plot, cat_name="%s · %s" % (parent_lbl, sname)))
+        return out
+    if cat_id == "cat:musik":
+        return fast_portale.load_radio_menu()
+
     grp = cat_id.split(":", 1)[1] if ":" in cat_id else cat_id
     if grp == "aud":
         return fast_portale.load_radio_menu()
@@ -1449,6 +1506,8 @@ def load_folder(item):
         return fast_portale.load_twitch_streams(game_name=arg)
     if fk == "radio_top":
         return load_radio_top()
+    if fk == "sub_cat" and arg:
+        return load_category(arg)
     if fk and fk.startswith("rde_"):
         return fast_portale.load_radiode_folder(fk, arg)
     if fk == "radio_genre" and arg:

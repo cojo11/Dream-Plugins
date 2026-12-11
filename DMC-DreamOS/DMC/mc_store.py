@@ -65,7 +65,7 @@ def default_rec_dir():
 def _load():
     _ensure_dirs()
     if not os.path.isfile(STATE_FILE):
-        return {"fav": [], "recent": [], "resume": {}, "hidden_cats": []}
+        return {"fav": [], "recent": [], "resume": {}, "hidden_cats": [], "settings": {}}
     try:
         with open(STATE_FILE, "rb") as f:
             data = json.loads(f.read().decode("utf-8"))
@@ -74,10 +74,11 @@ def _load():
             data.setdefault("recent", [])
             data.setdefault("resume", {})
             data.setdefault("hidden_cats", [])
+            data.setdefault("settings", {})
             return data
     except Exception:
         pass
-    return {"fav": [], "recent": [], "resume": {}, "hidden_cats": []}
+    return {"fav": [], "recent": [], "resume": {}, "hidden_cats": [], "settings": {}}
 
 
 def _save(data):
@@ -230,3 +231,65 @@ def set_hidden_cats(cat_ids):
             seen.append(ux)
     d["hidden_cats"] = seen
     _save(d)
+
+
+DEFAULT_DMC_SETTINGS = {
+    "boot_open": False,
+    "ext_menu": True,
+    "start_cat": "cat:tv",
+    "yt_max_h": 1080,
+}
+
+
+def get_dmc_settings():
+    out = dict(DEFAULT_DMC_SETTINGS)
+    saved = _load().get("settings")
+    if isinstance(saved, dict):
+        out.update(saved)
+    return out
+
+
+def save_dmc_settings(cfg):
+    d = _load()
+    cur = dict(DEFAULT_DMC_SETTINGS)
+    if isinstance(d.get("settings"), dict):
+        cur.update(d["settings"])
+    if isinstance(cfg, dict):
+        cur.update(cfg)
+    d["settings"] = cur
+    _save(d)
+    return cur
+
+
+def thumbs_cache_info():
+    cnt = 0
+    total_b = 0
+    for cdir in (LOGO_CACHE, "/data/dmc_yt/thumbs"):
+        if os.path.isdir(cdir):
+            try:
+                for fn in os.listdir(cdir):
+                    fp = os.path.join(cdir, fn)
+                    if os.path.isfile(fp):
+                        cnt += 1
+                        total_b += os.path.getsize(fp)
+            except Exception:
+                pass
+    return cnt, total_b / (1024.0 * 1024.0)
+
+
+def clear_thumbs_cache():
+    removed = 0
+    for cdir in (LOGO_CACHE, "/data/dmc_yt/thumbs"):
+        if os.path.isdir(cdir):
+            try:
+                for fn in os.listdir(cdir):
+                    fp = os.path.join(cdir, fn)
+                    if os.path.isfile(fp):
+                        try:
+                            os.remove(fp)
+                            removed += 1
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+    return removed
