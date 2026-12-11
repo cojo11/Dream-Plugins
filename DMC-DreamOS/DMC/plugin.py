@@ -43,7 +43,7 @@ try:
 except Exception:
     reactor = None
 
-from . import mc_skin, mc_store, portale
+from . import fast_portale, mc_skin, mc_store, portale
 from .iptv import (
     aufnahmen as iptv_aufnahmen,
     i18n as iptv_i18n,
@@ -411,9 +411,16 @@ class LineaMCPlayerScreen(
         self._last_pos = 0
         self._last_len = 0
 
-        self["ch_name"].setText(mc_store.u8(it.get("name") or "Video"))
-        self["epg_now_title"].setText(mc_store.u8(it.get("name") or ""))
-        self["epg_next_title"].setText(mc_store.u8((it.get("plot") or "").replace("\n", " ")[:95]))
+        self["ch_name"].setText(mc_store.u8(it.get("ch_name") or it.get("name") or "Video"))
+        self["epg_now_title"].setText(mc_store.u8(it.get("epg_now") or it.get("name") or ""))
+        if it.get("epg_next"):
+            if it.get("epg_next_start"):
+                nxt_line = "Danach (%s): %s" % (time.strftime("%H:%M", time.localtime(int(it["epg_next_start"]))), mc_store.u8(it["epg_next"]))
+            else:
+                nxt_line = mc_store.u8(it["epg_next"])
+            self["epg_next_title"].setText(nxt_line)
+        else:
+            self["epg_next_title"].setText(mc_store.u8((it.get("plot") or "").replace("\n", " ")[:95]))
         self["portal_info"].setText(mc_store.u8(it.get("cat_name") or "MediaCenter"))
         self["ch_res"].setText("4097 · Stream")
         self["sub_badge"].setText("UT: Aus")
@@ -477,9 +484,43 @@ class LineaMCPlayerScreen(
 
     def _update_progress(self):
         if self.item.get("is_live"):
-            self["epg_now_time"].setText("LIVE")
-            self["epg_now_rem"].setText("")
-            self._set_progress(0)
+            it = self.item
+            now_ep = int(time.time())
+            el = it.get("epg_list") or []
+            if el:
+                cur_e, nxt_e = None, None
+                for row in el:
+                    if len(row) >= 3 and row[0] <= now_ep < row[1]:
+                        cur_e = row
+                    elif len(row) >= 3 and row[0] >= now_ep:
+                        if cur_e is not None and nxt_e is None and row[0] >= cur_e[1]:
+                            nxt_e = row
+                if cur_e:
+                    it["epg_start"], it["epg_stop"], it["epg_now"] = cur_e[0], cur_e[1], cur_e[2]
+                if nxt_e:
+                    it["epg_next_start"], it["epg_next_stop"], it["epg_next"] = nxt_e[0], nxt_e[1], nxt_e[2]
+            est = int(it.get("epg_start") or 0)
+            een = int(it.get("epg_stop") or 0)
+            if est > 0 and een > est:
+                self["epg_now_time"].setText(time.strftime("%H:%M", time.localtime(est)))
+                rem_m = max(0, (een - now_ep + 59) // 60)
+                self["epg_now_rem"].setText("+%d min" % rem_m)
+                if it.get("epg_now"):
+                    self["epg_now_title"].setText(mc_store.u8(it["epg_now"]))
+                if it.get("epg_next"):
+                    nst = int(it.get("epg_next_start") or 0)
+                    pref_n = ("Danach %s: " % time.strftime("%H:%M", time.localtime(nst))) if nst > 0 else "Danach: "
+                    self["epg_next_title"].setText(pref_n + mc_store.u8(it["epg_next"]))
+                pct = int(max(0, min(100, (now_ep - est) * 100 / max(1, een - est))))
+                self._set_progress(pct)
+            else:
+                self["epg_now_time"].setText("LIVE")
+                self["epg_now_rem"].setText(mc_store.u8(it.get("duration") or ""))
+                if it.get("epg_now"):
+                    self["epg_now_title"].setText(mc_store.u8(it["epg_now"]))
+                if it.get("epg_next"):
+                    self["epg_next_title"].setText(mc_store.u8(it["epg_next"]))
+                self._set_progress(0)
             return
         try:
             service = self.session.nav.getCurrentService()
@@ -858,6 +899,7 @@ class LineaMCPlayerScreen(
             pass
         try:
             self.session.nav.stopService()
+            yt_api.PROXY.stop_active_streams()
             if self.prev_service:
                 self.session.nav.playService(self.prev_service)
         except Exception:
@@ -1091,7 +1133,7 @@ class LineaMCMainScreen(Screen):
         self._load_seq = 0
         self._logo_url = ""
 
-        self["brand"] = Label("DMC · DreamMultiMediaCenter v2.4")
+        self["brand"] = Label("DMC · DreamMultiMediaCenter v2.5")
         self["portal_badge"] = Label("")
         self["dl_badge"] = Label("")
         self["clock"] = Label("")
@@ -1330,11 +1372,15 @@ class LineaMCMainScreen(Screen):
                     keep_pos = 1 if m_cnt > 0 else 0
                 elif pid == "cat:yt":
                     self["col2_title"].setText("YouTube · 1080p")
+                elif pid == "cat:twitch":
+                    self["col2_title"].setText("Twitch · Live-Streams")
+                elif pid == "cat:fast":
+                    self["col2_title"].setText("Gratis Live-TV · EPG")
                 elif pid == "cat:mp":
                     self["col2_title"].setText("MediaPortal")
                 elif pid == "cat:iptv":
                     self["col2_title"].setText("IPTV · Linea")
-                elif pid.startswith("cat:") and pid != "cat:aud":
+                elif pid.startswith("cat:") and pid not in ("cat:aud",):
                     self["col2_title"].setText("%s · Sender (%d)" % (mc_store.u8(pname), len(loaded)))
                 else:
                     self["col2_title"].setText("%s (%d)" % (mc_store.u8(pname), cnt if cnt else len(loaded)))
@@ -1482,19 +1528,22 @@ class LineaMCMainScreen(Screen):
             )
             return
 
-        # Bereits aufgelöste Stream-URL vorhanden
-        if it.get("url"):
+        # Bereits aufgelöste Stream-URL vorhanden (außer dynamisch zu erneuernde Live-Quellen)
+        if it.get("url") and not it.get("needs_resolve"):
             self._play_item(it)
             return
 
-        # Dynamisch auflösen (ARD / ARTE)
+        # Dynamisch auflösen (ARD / ARTE / Pluto / Twitch / Redirect)
         prev_col2 = self["col2_title"].getText()
         self["col2_title"].setText("Löse Stream auf …")
         my_seq = self._load_seq
 
         def worker():
             try:
-                if it.get("portal") == "arte_home":
+                if it.get("needs_resolve"):
+                    u = fast_portale.resolve_live_stream(it)
+                    sub = None
+                elif it.get("portal") == "arte_home":
                     u = portale.resolve_arte_stream(it)
                     sub = None
                 elif it.get("portal") == "ard_home":
@@ -1521,8 +1570,9 @@ class LineaMCMainScreen(Screen):
                     self._schedule_detail()
                 elif u:
                     self["col2_title"].setText(prev_col2)
-                    it["url"] = u
-                    self._play_item(it)
+                    play_it = dict(it)
+                    play_it["url"] = u
+                    self._play_item(play_it)
 
             run_ui(done)
 

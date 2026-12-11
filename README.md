@@ -1,10 +1,14 @@
-# DMC – DreamMultiMediaCenter (Anleitung & Tastenbelegung für Dummies)
+# DMC – DreamMultiMediaCenter v2.5 (Anleitung & Tastenbelegung für Dummies)
 
 **Kurz gesagt:** DMC ist **ein einzelnes Haupt-Plugin** für deine Dreambox (OE 2.5 & OE 2.6).  
 Alles steckt sauber an einem Ort:
-- **Mediatheken:** ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF, SRF, BR, WDR, NDR, SWR, MDR, HR, DW, funk, Netzkino & MySpass
+- **Mediatheken & Regional:** ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF, SRF, BR, WDR, NDR, SWR, MDR, HR, **rbb**, **SR**, DW, funk, Netzkino & MySpass
+- **Gratis Live-TV (mit Live-EPG):** **Pluto TV (DE, 200+ Sender)**, **Samsung TV Plus (DE, 220+ Sender)** & **Plex Free Live-TV (International: UK, US, FR, ES …)** – mit **Jetzt/Danach-EPG** in der Senderliste und in der Player-Infobar *(DRM-geschützte Einzelsender werden automatisch abgefangen, kein Box-Absturz)*
+- **Twitch (1080p60):** eigene Kategorie mit Suche, Top Live-Streams (Deutsch & Weltweit) und Top-25-Spielen/Kategorien *(direkter Live-Stream ohne 30s „Commercial break in progress“-Vorspann)*
+- **Radio & Audiothek (inkl. Radio.de wie auf der Homepage):**
+  - **Radio.de:** Suche, **Top Sender (Top 100)**, **Podcasts** (inkl. Podcast-Suche & Folgen), **Live Sport** (1./2./3. Bundesliga, Konferenz & Fanradios), **Sender aus deiner Region** (In deiner Nähe + alle 16 Bundesländer), **Musikrichtungen** (170+ Genres), **Themen** (50+ Themen) & **Radio von A–Z**
+  - **Außerdem:** **ARD Audiothek** (Hörspiele, Dokus & Podcasts) + **Radio-Browser** (Charts & Genres) – alles mit eigenem Radio-Hintergrundbild
 - **YouTube (1080p):** inklusive Suche, deinen Konto-Abos (ohne PC per Handy-Code), Playlists & MP4-Download auf Festplatte
-- **Webradio:** deutsche Radiosender (mit eigenem Radio-Hintergrund)
 - **IPTV (Linea):** Live-TV, Filme (VOD), Serien, EPG, Aufnahmen & Timer – **alles fest eingebaut** (kein separates `LineaIPTV` nötig)
 - **Movieplayer:** spielt deine Aufnahmen & Filme von `/media/hdd/movie/` ab (inkl. Cover/Beschreibung laden, Löschen & Papierkorb leeren)
 - **Optional:** **MediaPortal-Button**, wenn zusätzlich `dmc-mp` + `MediaPortal` installiert sind
@@ -13,8 +17,8 @@ Alles steckt sauber an einem Ort:
 
 ## Welche Datei brauche ich? (`releases/`)
 
-1. **`enigma2-plugin-extensions-dmc_2.4_all.deb`** → **Das Hauptpaket (nimm dieses!)**  
-   Enthält alles (Mediatheken, Radio, YouTube 1080p, IPTV, Movieplayer, Kategorien-Filter, Papierkorb & Cover-Downloader).
+1. **`enigma2-plugin-extensions-dmc_2.5_all.deb`** → **Das Hauptpaket (nimm dieses!)**  
+   Enthält alles (Mediatheken, Gratis Live-TV mit EPG, Twitch, Radio.de komplett + ARD Audiothek, YouTube 1080p, IPTV, Movieplayer, Kategorien-Filter, Papierkorb & Cover-Downloader).
 2. **`enigma2-plugin-extensions-dmc-mp_1.0_all.deb`** → **Optionales Add-on für MediaPortal-Button**  
    Erfordert `DMC` (`>= 2.3`) und ein installiertes `MediaPortal` (bzw. das MediaPortal-Repo).
 3. **`enigma2-plugin-extensions-dmc_2.1_ohne_yt_all.deb`** → **Backup ohne YouTube**
@@ -27,7 +31,7 @@ Alles steckt sauber an einem Ort:
 `.deb`-Datei per FTP nach `/tmp/` kopieren, per SSH/Telnet verbinden:
 
 ```sh
-dpkg -i /tmp/enigma2-plugin-extensions-dmc_2.4_all.deb
+dpkg -i /tmp/enigma2-plugin-extensions-dmc_2.5_all.deb
 apt-get update && apt-get -f install -y
 systemctl restart enigma2
 ```
@@ -45,38 +49,38 @@ systemctl restart enigma2
 
 ## Alle Tastenbelegungen auf einen Blick
 
-### 1. DMC Hauptübersicht (Mediatheken, Radio, Movieplayer & Startmenü)
+### 1. DMC Hauptübersicht (Mediatheken, Gratis Live-TV, Twitch, Radio, Movieplayer)
 | Taste | Funktion |
 | :--- | :--- |
 | **Hoch / Runter** | In der Liste navigieren |
 | **Links / Rechts (`<` / `>`)** | Zwischen **linker Spalte** (Kategorien) und **mittlerer Spalte** (Inhalt) wechseln |
 | **Bouquet + / − (`CH+` / `CH−`)** | Seitenweise hoch / runter blättern |
-| **OK** | Kategorie / Ordner / Portal öffnen oder Video / Radio direkt abspielen |
+| **OK** | Kategorie / Ordner / Portal öffnen oder Video / Live-TV / Radio / Podcast direkt abspielen |
 | **INFO** *(auf linker Spalte)* | **Kategorien ein- / ausblenden** (wie beim IPTV!) |
-| **INFO** *(auf Video / Beitrag)* | **Detail-Fenster** mit vollständiger Beschreibung, Dauer & Bewertung öffnen |
+| **INFO** *(auf Video / Live-Sender / Beitrag)* | **Detail-Fenster** mit vollständiger Beschreibung, Live-EPG (Jetzt / Danach / Weitere Sendungen) & Dauer öffnen |
 | **INFO** *(im Movieplayer auf einem Film)* | Film-Aktionen öffnen (**Cover & Beschreibung laden**, In Papierkorb, Endgültig löschen, Papierkorb leeren) |
 | **INFO** *(im Movieplayer auf `... [Ordner]`)* | Fehlende Cover & Beschreibungen für **alle Filme** im Ordner laden |
 | **MENÜ** | **Optionen öffnen** *(im Movieplayer: Film in Papierkorb, Film endgültig löschen, Cover & Beschreibung laden, **Papierkorb leeren**, Ordner wechseln; sonst: Kategorien-Filter, Suche, YouTube, IPTV, MediaPortal)* |
 | **GELB** | **Suche** über alle Mediatheken & Netzkino |
-| **GRÜN** | MP4-Download auf Festplatte (`/media/hdd/movie/`) |
+| **GRÜN** | Direkt-Download auf Festplatte (`/media/hdd/movie/`, sofern für VOD verfügbar) |
 | **BLAU** | **Favorit** speichern/entfernen *(im Movieplayer: Film als **„Gesehen“** markieren)* |
 | **ROT / EXIT** | Einen Ordner zurück bzw. DMC beenden |
 
 ---
 
-### 2. Im Video-Player (Mediatheken, Movieplayer, IPTV & YouTube)
+### 2. Im Video- & Live-Player (Mediatheken, Gratis Live-TV, Twitch, Movieplayer, IPTV & YouTube)
 | Taste | Funktion |
 | :--- | :--- |
-| **OK** | **Infobar** (Laufzeit, Auflösung, Restzeit, Fortschritt) ein-/ausblenden |
-| **PLAY / PAUSE** | Wiedergabe pausieren / fortsetzen |
-| **Links / Rechts** *(bzw. `<</>>`)* | **15 Sek. zurück** / **30 Sek. vor** springen *(manuell ±60 Sek.)* |
+| **OK** | **Infobar** (Live-EPG Jetzt & Danach, Fortschrittsbalken, Restzeit `+X min`, Auflösung) ein-/ausblenden |
+| **PLAY / PAUSE** | Wiedergabe pausieren / fortsetzen *(bei VOD & Aufnahmen)* |
+| **Links / Rechts** *(bzw. `<</>>`)* | **15 Sek. zurück** / **30 Sek. vor** springen *(manuell ±60 Sek., bei VOD)* |
 | **1 / 3** | **15 Sek. zurück / vor** *(bei YouTube: **10 Sek. zurück / vor**)* |
 | **4 / 6** | **1 Min. zurück / vor** |
 | **7 / 9** | **5 Min. zurück / vor** |
 | **AUDIO** | Tonspur wählen |
 | **GRÜN / UNTERTITEL** | Untertitel umschalten *(in Mediatheken & IPTV)* |
-| **INFO** | Ausführliche Beschreibung zum laufenden Video / Film anzeigen |
-| **EXIT / ROT / STOP** | Wiedergabe beenden (Fortschritt wird automatisch für *„Weiterschauen“* gemerkt) |
+| **INFO** | Ausführliche Beschreibung / EPG-Vorschau zum laufenden Programm anzeigen |
+| **EXIT / ROT / STOP** | Wiedergabe beenden *(bei VOD/Filmen wird die Position automatisch für „Weiterschauen“ gemerkt)* |
 
 ---
 

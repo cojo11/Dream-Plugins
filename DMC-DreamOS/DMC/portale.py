@@ -28,6 +28,7 @@ except ImportError:
     from urllib.parse import quote as url_quote, urljoin
 
 from . import mc_store
+from . import fast_portale
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
@@ -165,6 +166,8 @@ PORTALS = [
     {"id": "mvw:SWR", "name": "SWR", "group": "reg"},
     {"id": "mvw:MDR", "name": "MDR", "group": "reg"},
     {"id": "mvw:HR", "name": "HR · Hessischer Rundfunk", "group": "reg"},
+    {"id": "mvw:RBB", "name": "rbb · Rundfunk Berlin-Brandenburg", "group": "reg"},
+    {"id": "mvw:SR", "name": "SR · Saarländischer Rundfunk", "group": "reg"},
     {"id": "mvw:DW", "name": "DW · Deutsche Welle", "group": "reg"},
     {"id": "mvw:Funk.net", "name": "funk (Jugend / Doku)", "group": "reg"},
     {"id": "radio", "name": "Webradio Deutschland", "group": "aud"},
@@ -174,8 +177,10 @@ CATEGORIES = [
     {"id": "cat:med", "name": "Mediatheken", "group": "med"},
     {"id": "cat:vod", "name": "Filme & Comedy", "group": "vod"},
     {"id": "cat:reg", "name": "Regional / Doku", "group": "reg"},
-    {"id": "cat:aud", "name": "Radio", "group": "aud"},
+    {"id": "cat:fast", "name": "Gratis Live-TV (EPG)", "group": "fast"},
+    {"id": "cat:aud", "name": "Radio & Audiothek", "group": "aud"},
     {"id": "cat:yt", "name": "YouTube", "group": "yt"},
+    {"id": "cat:twitch", "name": "Twitch", "group": "twitch"},
     {"id": "cat:iptv", "name": "IPTV", "group": "iptv"},
     {"id": "cat:movies", "name": "Movieplayer", "group": "movies"},
     {"id": "fav", "name": "Favoriten", "group": "pers"},
@@ -341,7 +346,11 @@ def load_youtube_menu():
 def load_category(cat_id):
     grp = cat_id.split(":", 1)[1] if ":" in cat_id else cat_id
     if grp == "aud":
-        return load_radio_de()
+        return fast_portale.load_radio_menu()
+    if grp == "fast":
+        return fast_portale.load_fast_tv_menu()
+    if grp == "twitch":
+        return fast_portale.load_twitch_menu()
     if grp == "yt":
         return load_youtube_menu()
     if grp == "mp":
@@ -1338,15 +1347,19 @@ def _radio_rows_to_items(rows):
     return out
 
 
-def load_radio_de():
+def load_radio_top():
     now = time.time()
     if _RADIO_CACHE["items"] is not None and (now - _RADIO_CACHE["ts"]) < 300:
-        stations = _RADIO_CACHE["items"]
-    else:
-        rows = http_json("https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/DE?order=votes&reverse=true&limit=80&hidebroken=true")
-        stations = _radio_rows_to_items(rows)
-        _RADIO_CACHE["ts"] = now
-        _RADIO_CACHE["items"] = stations
+        return list(_RADIO_CACHE["items"])
+    rows = http_json("https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/DE?order=votes&reverse=true&limit=80&hidebroken=true")
+    stations = _radio_rows_to_items(rows)
+    _RADIO_CACHE["ts"] = now
+    _RADIO_CACHE["items"] = stations
+    return list(stations)
+
+
+def load_radio_de():
+    stations = load_radio_top()
     search_row = _menu_entry(
         "radio",
         "Radiosender suchen",
@@ -1426,6 +1439,36 @@ def load_folder(item):
         return load_mvw_verpasst_day(arg["ch"], arg["day"])
     if fk == "mvw_latest" and arg:
         return load_mvw_channel(arg)
+    if fk == "pluto_root":
+        return fast_portale.load_pluto_menu()
+    if fk == "pluto_cat" and arg:
+        return fast_portale.load_pluto_category(arg)
+    if fk == "samsung_root":
+        return fast_portale.load_samsung_menu()
+    if fk == "samsung_cat" and arg:
+        return fast_portale.load_samsung_category(arg)
+    if fk == "plex_root":
+        return fast_portale.load_plex_menu()
+    if fk == "plex_cat" and arg:
+        return fast_portale.load_plex_category(arg)
+    if fk == "twitch_de":
+        return fast_portale.load_twitch_streams(de_only=True)
+    if fk == "twitch_top":
+        return fast_portale.load_twitch_streams(de_only=False)
+    if fk == "twitch_games":
+        return fast_portale.load_twitch_games()
+    if fk == "twitch_game" and arg:
+        return fast_portale.load_twitch_streams(game_name=arg)
+    if fk == "radio_top":
+        return load_radio_top()
+    if fk and fk.startswith("rde_"):
+        return fast_portale.load_radiode_folder(fk, arg)
+    if fk == "radio_genre" and arg:
+        return fast_portale.load_radiobrowser_by_tag(arg)
+    if fk == "ard_aud":
+        return fast_portale.load_ard_audiothek_shows()
+    if fk == "ard_aud_show" and arg:
+        return fast_portale.load_ard_audiothek_episodes(arg)
     if item.get("nk_cat_id") is not None:
         return load_netzkino_cat(item["nk_cat_id"], cat_title=item.get("name") or "Netzkino")
     return []
@@ -1438,6 +1481,12 @@ def search_portal(folder_arg, query):
         return search_arte(query)
     if folder_arg == "radio":
         return search_radio_de(query)
+    if folder_arg == "radio_de":
+        return fast_portale.search_radiode(query)
+    if folder_arg == "radio_de_pod":
+        return fast_portale.search_radiode_podcasts(query)
+    if folder_arg == "twitch":
+        return fast_portale.search_twitch(query)
     if hasattr(folder_arg, "startswith") and folder_arg.startswith("mvw:"):
         return load_mvw_channel(folder_arg.split(":", 1)[1], query=query, size=100)
     return search_all(query)

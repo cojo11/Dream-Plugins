@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(BASE, "DMC")
-OUT_DEB = r"C:\Users\MyPC\Desktop 3\LineaIPTV\enigma2-plugin-extensions-dmc_2.4_all.deb"
+OUT_DEB = r"C:\Users\MyPC\Desktop 3\LineaIPTV\enigma2-plugin-extensions-dmc_2.5_all.deb"
 PLUG_DST = "usr/lib/enigma2/python/Plugins/Extensions/DMC"
 
 
@@ -114,7 +114,7 @@ def main():
 
     control = (
         "Package: enigma2-plugin-extensions-dmc\n"
-        "Version: 2.4\n"
+        "Version: 2.5\n"
         "Architecture: all\n"
         "Maintainer: DMC Studio <root@localhost>\n"
         "Section: extra\n"
@@ -123,7 +123,7 @@ def main():
         "Replaces: enigma2-plugin-extensions-lineamediacenter\n"
         "Conflicts: enigma2-plugin-extensions-lineamediacenter\n"
         "Description: DMC - DreamMultiMediaCenter (DreamOS 2.5 / 2.6)\n"
-        " Mediatheken (ARD, ZDF, 3sat, ARTE, ORF, SRF), YouTube 1080p, IPTV, Radio & Movieplayer\n"
+        " Mediatheken (ARD, ZDF, 3sat, ARTE, ORF, SRF, rbb, SR), YouTube 1080p, Twitch, Pluto/Samsung/Plex EPG, Radio.de, IPTV & Movieplayer\n"
     )
     postinst = (
         "#!/bin/sh\n"

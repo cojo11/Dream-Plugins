@@ -1465,7 +1465,7 @@ class YTLocalProxy(object):
 
         mode = info.get("mode")
         ua = info.get("ua") or IOS_UA
-        is_live = (mode == "hls" and info.get("is_live"))
+        is_live = bool(info.get("is_live"))
         seg_pat = os.path.join(hdir, "seg_%05d.ts")
         m3u8_p = os.path.join(hdir, "index.m3u8")
 
@@ -1488,7 +1488,7 @@ class YTLocalProxy(object):
             cmd += [
                 "-i", info["a_url"], "-map", "0:v:0", "-map", "1:a:0",
                 "-c", "copy", "-f", "hls",
-                "-hls_time", "4", "-hls_list_size", "24", "-hls_flags", "delete_segments",
+                "-hls_time", "4", "-hls_list_size", "8" if is_live else "24", "-hls_flags", "delete_segments",
                 "-hls_segment_filename", seg_pat, m3u8_p,
             ]
         else:
