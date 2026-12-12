@@ -41,6 +41,13 @@ SAMSUNG_M3U_URL = "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-gener
 SAMSUNG_EPG_URL = "https://github.com/matthuisman/i.mjh.nz/raw/master/SamsungTVPlus/de.xml.gz"
 PLEX_M3U_URL = "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_all.m3u"
 PLEX_EPG_URL = "https://github.com/matthuisman/i.mjh.nz/raw/master/Plex/all.xml.gz"
+TCL_M3U_URL = "https://raw.githubusercontent.com/cojo11/epg/data/tcl_de.m3u"
+TCL_FALLBACK_URL = "https://www.apsattv.com/tcl.m3u"
+RAKUTEN_M3U_URL = "https://raw.githubusercontent.com/cojo11/epg/data/rakuten_de.m3u"
+RAKUTEN_FALLBACK_URL = "https://www.apsattv.com/rakuten_de.m3u"
+LG_M3U_URL = "https://raw.githubusercontent.com/cojo11/epg/data/lg_de.m3u"
+LG_FALLBACK_URL = "https://www.apsattv.com/delg.m3u"
+FAST_DE_EPG_TSV_URL = "https://raw.githubusercontent.com/cojo11/epg/data/epg_de.tsv.gz"
 
 _LOCK = threading.Lock()
 _PLUTO_CACHE = {"ts": 0.0, "channels": None}
@@ -49,6 +56,8 @@ _SAMSUNG_M3U_CACHE = {"ts": 0.0, "channels": None}
 _SAMSUNG_EPG_CACHE = {"ts": 0.0, "map": None}
 _PLEX_M3U_CACHE = {"ts": 0.0, "channels": None}
 _PLEX_EPG_CACHE = {"ts": 0.0, "map": None}
+_FAST_EXTRA_M3U_CACHE = {}
+_FAST_DE_TSV_EPG_CACHE = {"ts": 0.0, "by_id": None, "by_norm": None}
 
 
 def _ssl_ctx():
@@ -654,6 +663,208 @@ def load_plex_category(grp):
         }
         out.append(_attach_epg(it, cname, epg.get(tid)))
     return out
+
+
+# ---------------- TCL Channel, Rakuten TV DE & LG Channels DE ----------------
+_SSAI_MACRO_RE = re.compile(r"\[[A-Za-z0-9_.-]+\]")
+_FAST_NORM_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _sanitize_ssai_url(u):
+    s = (u or "").strip()
+    if not s:
+        return ""
+    for k, v in (
+        ("[LMT]", "0"), ("[DNS]", "0"), ("[DNT]", "0"), ("[GDPR]", "0"),
+        ("[US_PRIVACY]", "1---"), ("[DEVICE_ID]", "7b8e4c12-9a3f-4d61-b821-5c90e2f14a77"),
+        ("[IFA]", "7b8e4c12-9a3f-4d61-b821-5c90e2f14a77"), ("[CACHEBUSTER]", "1048576"),
+    ):
+        if k in s:
+            s = s.replace(k, v)
+    return _SSAI_MACRO_RE.sub("", s).replace(" ", "%20")
+
+
+def _norm_fast_key(txt):
+    if not txt:
+        return ""
+    s = mc_store.to_unicode(txt).strip().lower()
+    s = re.sub(r"(?i)\s*(?:-\s*rakuten\s*tv|powered\s+by\s+myspass|x\s+pluto\s*tv|\.de\b|-?\s*tcl\b)\s*$", "", s)
+    for src, dst in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"), ("+", "plus"), ("&", "und")):
+        s = s.replace(src, dst)
+    s = re.sub(r"\([^)]*\)", " ", s)
+    s = re.sub(r"\b(sd|hd|fhd|uhd|4k|de|at|ch|german)\b", " ", s)
+    return _FAST_NORM_RE.sub("", s)
+
+
+def _fetch_fast_de_tsv_epg():
+    now = time.time()
+    with _LOCK:
+        if _FAST_DE_TSV_EPG_CACHE["by_norm"] is not None and (now - _FAST_DE_TSV_EPG_CACHE["ts"]) < 1200:
+            return _FAST_DE_TSV_EPG_CACHE["by_id"], _FAST_DE_TSV_EPG_CACHE["by_norm"]
+    by_id = {}
+    by_norm = {}
+    try:
+        raw_gz = _http_get(FAST_DE_EPG_TSV_URL, timeout=12)
+        raw_txt = gzip.GzipFile(fileobj=io.BytesIO(raw_gz)).read().decode("utf-8", "replace")
+        min_t = int(now) - 3600
+        max_t = int(now) + 21600
+        for ln in raw_txt.splitlines():
+            if not ln:
+                continue
+            parts = ln.split("\t", 6)
+            if len(parts) < 6:
+                continue
+            try:
+                st = int(parts[3]) // 1000
+                en = int(parts[4]) // 1000
+            except Exception:
+                continue
+            if en < min_t or st > max_t:
+                continue
+            ttl = parts[5].strip()
+            if not ttl:
+                continue
+            desc = parts[6].strip() if len(parts) > 6 else ""
+            row = (st, en, ttl, desc)
+            cid = parts[2].strip().lower()
+            nk = _FAST_NORM_RE.sub("", parts[1].strip().lower())
+            if cid:
+                by_id.setdefault(cid, []).append(row)
+            if nk:
+                by_norm.setdefault(nk, []).append(row)
+    except Exception:
+        pass
+    with _LOCK:
+        _FAST_DE_TSV_EPG_CACHE["ts"] = now
+        _FAST_DE_TSV_EPG_CACHE["by_id"] = by_id
+        _FAST_DE_TSV_EPG_CACHE["by_norm"] = by_norm
+    return by_id, by_norm
+
+
+def _fetch_extra_fast_m3u(tag, primary_url, fallback_url):
+    now = time.time()
+    with _LOCK:
+        ent = _FAST_EXTRA_M3U_CACHE.get(tag)
+        if ent and (now - ent[0]) < 900:
+            return ent[1]
+    raw = None
+    try:
+        raw = _http_get(primary_url, timeout=12)
+    except Exception:
+        raw = None
+    if not raw or b"#EXTINF" not in raw:
+        raw = _http_get(fallback_url, timeout=14)
+    chs = _parse_m3u(raw)
+    cleaned = []
+    for c in chs:
+        u = _sanitize_ssai_url(c.get("url") or "")
+        if not u:
+            continue
+        low_u = u.lower()
+        if "cmaf_drm" in low_u or "/drm/" in low_u or "_drm_" in low_u:
+            continue
+        nm = c.get("name") or "Sender"
+        grp = c.get("group") or "Allgemein"
+        if tag == "tcl" and grp == "Allgemein":
+            is_de = (".de" in nm.lower() or "-de." in low_u or "german" in nm.lower())
+            grp = "Deutschland" if is_de else "TCL TV+ International"
+            nm = re.sub(r"(?i)\s*\.de\b", "", nm)
+            nm = re.sub(r"(?i)\s*-?\s*tcl\s*(\(geo\))?\s*$", "", nm).strip() or nm
+        elif tag == "lg" and grp == "Allgemein":
+            nm = re.sub(r"^\d{2,4}\s+", "", nm).replace(" | ", " · ").strip()
+            grp = "LG Channels DE"
+        elif tag == "rakuten":
+            nm = re.sub(r"(?i)\s*-\s*rakuten\s*tv\s*$", "", nm).strip() or nm
+        c2 = dict(c)
+        c2["name"] = nm
+        c2["group"] = grp
+        c2["url"] = u
+        cleaned.append(c2)
+    with _LOCK:
+        _FAST_EXTRA_M3U_CACHE[tag] = (now, cleaned)
+    return cleaned
+
+
+def _load_extra_fast_menu(portal_id, brand_label, cat_fk, primary_url, fallback_url, all_label):
+    chs = _fetch_extra_fast_m3u(portal_id, primary_url, fallback_url)
+    counts = {}
+    for c in chs:
+        g = c.get("group") or "Allgemein"
+        counts[g] = counts.get(g, 0) + 1
+    out = [
+        _menu(portal_id, "%s (%d)" % (all_label, len(chs)), cat_fk, "__ALL__",
+              plot="Alle %d kostenlosen %s Live-Sender inkl. Live-EPG." % (len(chs), brand_label),
+              cat_name="%s · Alle" % brand_label),
+    ]
+    ordered = sorted(counts.keys(), key=lambda x: (0 if x == "Deutschland" else 1, x.lower()))
+    for g in ordered:
+        out.append(_menu(
+            portal_id,
+            "%s (%d)" % (g, counts[g]),
+            cat_fk,
+            g,
+            plot="%s Kategorie „%s“ (%d Sender inkl. EPG)." % (brand_label, g, counts[g]),
+            cat_name="%s · %s" % (brand_label, g),
+        ))
+    return out
+
+
+def _load_extra_fast_category(portal_id, brand_label, grp, primary_url, fallback_url):
+    chs = _fetch_extra_fast_m3u(portal_id, primary_url, fallback_url)
+    by_id, by_norm = _fetch_fast_de_tsv_epg()
+    out = []
+    for c in chs:
+        if grp != "__ALL__" and c.get("group") != grp:
+            continue
+        cname = c["name"]
+        tid = (c.get("tvg_id") or "").lower().strip()
+        progs = by_id.get(tid) if tid else None
+        if not progs:
+            progs = by_norm.get(_norm_fast_key(cname))
+        if not progs and tid:
+            progs = by_norm.get(_norm_fast_key(tid))
+        it = {
+            "portal": portal_id,
+            "id": "%s_%s" % (portal_id, tid or cname),
+            "name": cname,
+            "ch_name": cname,
+            "url": "",
+            "needs_resolve": "redirect",
+            "resolve_arg": c["url"],
+            "logo": c.get("logo") or "",
+            "cat_name": "%s · %s" % (brand_label, c.get("group") or "Live"),
+            "duration": "LIVE",
+            "date": "",
+            "plot": cname,
+            "is_live": True,
+            "is_audio": False,
+        }
+        out.append(_attach_epg(it, cname, progs))
+    return out
+
+
+def load_tcl_menu():
+    return _load_extra_fast_menu("tcl", "TCL Channel", "tcl_cat", TCL_M3U_URL, TCL_FALLBACK_URL, "Alle TCL-Sender")
+
+
+def load_tcl_category(grp):
+    return _load_extra_fast_category("tcl", "TCL Channel", grp, TCL_M3U_URL, TCL_FALLBACK_URL)
+
+
+def load_rakuten_menu():
+    return _load_extra_fast_menu("rakuten", "Rakuten TV DE", "rakuten_cat", RAKUTEN_M3U_URL, RAKUTEN_FALLBACK_URL, "Alle Rakuten-Sender")
+
+
+def load_rakuten_category(grp):
+    return _load_extra_fast_category("rakuten", "Rakuten TV DE", grp, RAKUTEN_M3U_URL, RAKUTEN_FALLBACK_URL)
+
+
+def load_lg_menu():
+    return _load_extra_fast_menu("lg", "LG Channels DE", "lg_cat", LG_M3U_URL, LG_FALLBACK_URL, "Alle LG-Sender")
+
+
+def load_lg_category(grp):
+    return _load_extra_fast_category("lg", "LG Channels DE", grp, LG_M3U_URL, LG_FALLBACK_URL)
 
 
 # ================================================================ 3) Twitch (eigene Kategorie + Kategorien)
@@ -1415,6 +1626,15 @@ def load_fast_tv_menu():
         _menu("samsung", "Samsung TV Plus (Deutschland · mit Live-EPG)", "samsung_root", "de",
               plot="Über 220 kostenlose deutsche Sender von Samsung TV Plus nach Kategorien inkl. Live-EPG.",
               cat_name="Samsung TV Plus · DE"),
+        _menu("tcl", "TCL Channel / TCL TV+ (Deutschland & Int. · mit Live-EPG)", "tcl_root", "de",
+              plot="Die kostenlosen FAST-TV-Sender von TCL Smart-TVs (Deutschland & TCL TV+ Filme/Crime/Dokus) – automatisch auf Erreichbarkeit geprüft.",
+              cat_name="TCL Channel"),
+        _menu("rakuten", "Rakuten TV (Deutschland · mit Live-EPG)", "rakuten_root", "de",
+              plot="Über 150 kostenlose deutsche Rakuten-TV-Kanäle (Spielfilme, Serien, Dokus, Sport & Musik) inkl. Live-EPG.",
+              cat_name="Rakuten TV · DE"),
+        _menu("lg", "LG Channels (Deutschland · mit Live-EPG)", "lg_root", "de",
+              plot="Über 200 kostenlose deutsche LG-Smart-TV-Sender (Filme, Crime, Comedy, Wissen & Musik) inkl. Live-EPG.",
+              cat_name="LG Channels · DE"),
         _menu("plex", "Plex Free Live-TV (International · UK, US, FR, ES · mit EPG)", "plex_root", "all",
               plot="Kostenlose internationale Plex Live-Kanäle (UK, USA, Kanada, Frankreich, Spanien, Australien – ohne deutschen Plex-Feed) inkl. EPG.",
               cat_name="Plex TV"),

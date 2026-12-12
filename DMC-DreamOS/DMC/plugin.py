@@ -1848,8 +1848,9 @@ class DMCTextInfoScreen(Screen):
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
                 "VERSION 3.6\n"
+                "• Gratis Live-TV stark erweitert (~1.000 Sender inkl. Live-EPG): Neu direkt unter „TV → Gratis Live-TV“ eingebaut sind TCL Channel / TCL TV+ (Deutschland & Int.), Rakuten TV Deutschland & LG Channels Deutschland – alle 6 Std. automatisch auf aktive Streams geprüft (tote Links fliegen automatisch raus)\n"
                 "• Turbo-Cloud-EPG über eigenes GitHub-Repo (cojo11/epg, alle 6 Std. automatisch aktualisiert): Vorverarbeitete Kompakt-Feeds (.tsv.gz) laden das komplette EPG für DE, AT, CH, NL, BE & TR in unter 1 Sekunde statt 20–30 s XML-Parsing – inkl. automatischem XMLTV-Fallback\n"
-                "• Erweiterte Sender-Erkennung & FAST-TV-EPG: Volles EPG für alle Sky Premieren (SD/HD/FHD/+24), Warner TV Film/Comedy/Serie, Film Gold, Top Filme, Universal, 13th Street, Kinowelt, History, National Geographic & Sky Bundesliga\n\n"
+                "• Erweiterte Sender-Erkennung & FAST-TV-EPG: Volles EPG für alle Sky Premieren (SD/HD/FHD/+24), Warner TV Film/Comedy/Serie, Film Gold, Top Filme, Universal, 13th Street, Kinowelt, History, National Geographic, Sky Bundesliga & alle Regional-Dritten\n\n"
                 "VERSION 3.5\n"
                 "• Laufende Sendung direkt hinter dem Sendernamen: In IPTV-Live-TV, Schnell-Senderliste & Gratis Live-TV wird der Sendername in Gold und dahinter „(Laufende Sendung)“ in Weiß angezeigt (inkl. Live-EPG-Nachladen)\n"
                 "• Fester Pluginname „DMC“ + neues großes Kachel-Logo: Verschwindet bei Updates nicht mehr aus dem GP4 BluePanel / Hotkey-Menü und wird ohne abgeschnittene Schrift sauber dargestellt\n"

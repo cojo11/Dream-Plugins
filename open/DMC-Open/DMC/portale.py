@@ -187,7 +187,7 @@ SUB_CATEGORIES = {
         ("sub:med", "Mediatheken", "cat:med", "Öffentlich-rechtliche Mediatheken: ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF & SRF."),
         ("sub:vod", "Filme & Comedy", "cat:vod", "Kostenlose Spielfilme bei Netzkino & ganze Comedy-Shows bei MySpass."),
         ("sub:reg", "Regional / Doku", "cat:reg", "Dritte Programme & Doku: BR, WDR, NDR, SWR, MDR, HR, rbb, SR, DW & funk."),
-        ("sub:fast", "Gratis Live-TV (EPG)", "cat:fast", "Über 400 kostenlose Live-TV-Sender (Pluto TV DE, Samsung TV Plus DE & Plex) mit Live-EPG."),
+        ("sub:fast", "Gratis Live-TV (EPG)", "cat:fast", "Über 950 kostenlose Live-TV-Sender (Pluto TV, Samsung TV Plus, TCL Channel, Rakuten TV, LG Channels & Plex) mit Live-EPG."),
         ("sub:iptv", "IPTV (Linea)", "cat:iptv", "Eigene M3U-Listen & Xtream-Server für Live-TV, Filme (VOD), Serien, Aufnahmen & EPG-Timer."),
     ],
     "cat:social": [
@@ -1833,6 +1833,18 @@ def load_folder(item):
         return fast_portale.load_plex_menu()
     if fk == "plex_cat" and arg:
         return fast_portale.load_plex_category(arg)
+    if fk == "tcl_root":
+        return fast_portale.load_tcl_menu()
+    if fk == "tcl_cat" and arg:
+        return fast_portale.load_tcl_category(arg)
+    if fk == "rakuten_root":
+        return fast_portale.load_rakuten_menu()
+    if fk == "rakuten_cat" and arg:
+        return fast_portale.load_rakuten_category(arg)
+    if fk == "lg_root":
+        return fast_portale.load_lg_menu()
+    if fk == "lg_cat" and arg:
+        return fast_portale.load_lg_category(arg)
     if fk == "twitch_de":
         return fast_portale.load_twitch_streams(de_only=True)
     if fk == "twitch_top":

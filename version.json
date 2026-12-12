@@ -1,5 +1,5 @@
 {
   "version": "3.6",
   "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.6_all.deb",
-  "changelog": "• Turbo-Cloud-EPG über GitHub (cojo11/epg, alle 6 Std. automatisch aktuell): Komplettes DE/AT/CH/NL/BE/TR-EPG lädt in unter 1 Sekunde (inkl. XMLTV-Fallback)\n• Erweiterte Sender-Mappings & FAST-TV-EPG: Alle Sky Premieren (SD/HD/FHD/+24), Warner TV Film/Comedy/Serie, Film Gold, Top Filme, Universal, 13th Street, Kinowelt, History, National Geographic & Sky Bundesliga"
+  "changelog": "• Gratis Live-TV stark erweitert (~1.000 geprüfte Streams inkl. Live-EPG): Neu direkt eingebaut sind TCL Channel / TCL TV+ (DE & Int.), Rakuten TV DE & LG Channels DE\n• Turbo-Cloud-EPG über GitHub (cojo11/epg, alle 6 Std. automatisch aktuell): Komplettes DE/AT/CH/NL/BE/TR-EPG lädt in unter 1 Sekunde (inkl. XMLTV-Fallback)\n• Erweiterte Sender-Mappings: Alle Sky Premieren (SD/HD/FHD/+24), Warner TV Film/Comedy/Serie, Film Gold, Top Filme, Universal, 13th Street, Kinowelt, History, NatGeo & Regional-Dritte"
 }
