@@ -1231,8 +1231,18 @@ class EpgStore(object):
         nkey = _norm_chan(ch.get("name") or "")
 
         rows = None
+        cand_keys = _expand_cand_keys(nkey, n_eid)
+        ch_cc = _chan_cc(ch)
+
+        # 1. Hauptquelle: GitHub-EPG / XMLTV (DE, AT, CH, NL, BE, TR -> 100 % echte TV-Zeiten + volle Beschreibungen, 0 ms aus RAM)
+        rows = None
+        xml_rows = self._lookup_xmltv_rows(eid, n_eid, nkey, cand_keys, ch_cc)
+        if xml_rows and any(r[1] > now for r in xml_rows):
+            rows = xml_rows
+
+        # 2. Fallback: Xtream Live-API (get_short_epg vom Anbieter, z. B. fuer andere Sprachen UK/US/IT/ES/FR/PL/Ex-Yu/AR)
         is_xtream = bool(srv and not srv.get("m3u_url") and ch.get("stream_id"))
-        if is_xtream:
+        if not rows and is_xtream:
             sid_str = str(ch["stream_id"])
             with self.lock:
                 cached = self.xtream_cache.get(sid_str)
@@ -1241,9 +1251,7 @@ class EpgStore(object):
             if cached:
                 rows = cached
 
-        # Fallback 1: Schwester-Streams (z. B. Blockbuster SD/HD -> FHD, Cinema Special -> Blockbuster) via Live-EPG
-        cand_keys = _expand_cand_keys(nkey, n_eid)
-
+        # 3. Fallback: Schwester-Streams via Live-EPG
         if not rows and is_xtream:
             with self.lock:
                 sib_list = []
@@ -1269,25 +1277,6 @@ class EpgStore(object):
                     with self.lock:
                         self.xtream_cache[my_sid] = rows
                         self._data_ver += 1
-
-        ch_cc = _chan_cc(ch)
-
-        # Beschreibungslücken (z. B. RTL/SAT.1/Pro7 DE/AT/CH, Universal, Warner, Sky) aus epgshare01 / free-epg anreichern
-        if rows and any(not r[3] for r in rows):
-            xml_rows = self._lookup_xmltv_rows(eid, n_eid, nkey, cand_keys, ch_cc)
-            if xml_rows:
-                enriched = self._enrich_descs(rows, xml_rows)
-                up_enr = [r for r in enriched if r[1] > now][:2]
-                up_xml = [r for r in xml_rows if r[1] > now][:2]
-                # Wenn Live-API gar keine Beschreibung (oder nur leere Titel) liefert, XMLTV komplett übernehmen
-                if up_xml and any(r[3] for r in up_xml) and not any(r[3] for r in up_enr):
-                    rows = xml_rows
-                else:
-                    rows = enriched
-
-        # Fallback 2: XMLTV komplett (M3U-Listen oder falls Xtream gar kein short_epg hat)
-        if not rows:
-            rows = self._lookup_xmltv_rows(eid, n_eid, nkey, cand_keys, ch_cc)
 
         if not rows:
             return []
@@ -1324,13 +1313,12 @@ class EpgStore(object):
         else:
             eid, n_eid, nkey, cand_keys, ch_cc = ek
 
-        rows = None
-        sid = str(ch.get("stream_id") or "")
-        if sid:
-            with self.lock:
-                rows = self.xtream_cache.get(sid)
-        if not rows:
-            rows = self._lookup_xmltv_rows(eid, n_eid, nkey, cand_keys, ch_cc)
+        rows = self._lookup_xmltv_rows(eid, n_eid, nkey, cand_keys, ch_cc)
+        if not rows or not any(r[1] > now for r in rows):
+            sid = str(ch.get("stream_id") or "")
+            if sid:
+                with self.lock:
+                    rows = self.xtream_cache.get(sid)
         if not rows:
             ch["_now_c"] = (dver, now + 45, "", "")
             return "", ""
@@ -1369,10 +1357,10 @@ class EpgStore(object):
                     if rows:
                         break
             if not rows and (not ch_cc or ch_cc in ("DE", "AT", "CH")):
-                if n_eid:
-                    rows = self.by_name.get(n_eid)
-                if not rows and nkey:
+                if nkey:
                     rows = self.by_name.get(nkey)
+                if not rows and n_eid:
+                    rows = self.by_name.get(n_eid)
                 if not rows:
                     for ck in cand_keys:
                         rows = self.by_name.get(ck) or self.by_id.get(ck + ".de")

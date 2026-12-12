@@ -144,6 +144,29 @@ def _set_widget_pixmap(widget, ptr):
         pass
 
 
+
+def _hide_system_infobar():
+    """Blendet eine evtl. noch sichtbare/gesperrte DreamOS-System-InfoBar im Hintergrund sofort aus."""
+    try:
+        from Screens.InfoBar import InfoBar
+        ib = InfoBar.instance
+        if ib is not None:
+            if hasattr(ib, "hideTimer"):
+                try:
+                    ib.hideTimer.stop()
+                except Exception:
+                    pass
+            try:
+                ib._InfoBarShowHide__locked = 0
+            except Exception:
+                pass
+            try:
+                ib.hide()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
 class LineaList(MenuList):
     """Eigenes MultiContent-Listen-Widget mit exklusivem Fokus-Rahmen und O(1)-Refresh."""
 
@@ -609,6 +632,7 @@ class LineaPlayerScreen(
         self.seen_timer = make_timer()
         self._seen_conn = connect_timer(self.seen_timer, self._mark_current_seen)
 
+        _hide_system_infobar()
         InfoBarBase.__init__(self, steal_current_service=True)
         InfoBarSeek.__init__(self)
         InfoBarAudioSelection.__init__(self)
@@ -1474,6 +1498,7 @@ class LineaPlayerScreen(
     )
 
     def show_osd(self):
+        _hide_system_infobar()
         self.osd_visible = True
         for k in self._OSD_WIDGETS:
             self[k].show()
@@ -1481,6 +1506,7 @@ class LineaPlayerScreen(
         self.hide_timer.start(5000, True)
 
     def _hide_osd(self):
+        _hide_system_infobar()
         self.osd_visible = False
         for k in self._OSD_WIDGETS:
             self[k].hide()

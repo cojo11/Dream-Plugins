@@ -365,6 +365,29 @@ def active_dl_count():
 
 
 # ================================================================ Listen-Widget
+
+def _hide_system_infobar():
+    """Blendet eine evtl. noch sichtbare/gesperrte DreamOS-System-InfoBar im Hintergrund sofort aus."""
+    try:
+        from Screens.InfoBar import InfoBar
+        ib = InfoBar.instance
+        if ib is not None:
+            if hasattr(ib, "hideTimer"):
+                try:
+                    ib.hideTimer.stop()
+                except Exception:
+                    pass
+            try:
+                ib._InfoBarShowHide__locked = 0
+            except Exception:
+                pass
+            try:
+                ib.hide()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
 class MCList(MenuList):
     def __init__(self, width, row_h, font_big=23, font_small=17):
         MenuList.__init__(self, [], enableWrapAround=False, content=eListboxPythonMultiContent)
@@ -539,6 +562,7 @@ class LineaMCPlayerScreen(
     def __init__(self, session, item, on_close_cb=None, resume_sec=0):
         self.skin = mc_skin.build_player_skin()
         Screen.__init__(self, session)
+        _hide_system_infobar()
         InfoBarBase.__init__(self, steal_current_service=True)
         InfoBarSeek.__init__(self)
         InfoBarAudioSelection.__init__(self)
@@ -1363,6 +1387,7 @@ class LineaMCDetailScreen(Screen):
         self.onClose.append(self._on_close)
 
     def _on_ready(self):
+        _hide_system_infobar()
         iptv_aufnahmen.reset_browse_dir()
         # 1-Connection-Schutz: Falls vor dem Start von DMC ein HTTP/IPTV-Bouquet-Sender lief,
         # diesen sofort trennen, damit niemals 2 IPTV-Verbindungen gleichzeitig offen sind!
@@ -1995,6 +2020,9 @@ class DMCTextInfoScreen(Screen):
         elif tab == "changelog":
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
+                "VERSION 3.8\n"
+                "• EPG-Priorität auf GitHub-Cloud-EPG gedreht (DE, AT, CH, NL, BE & TR): Echte Live-Sendezeiten & volle deutsche Beschreibungen in 0 ms direkt aus dem RAM – fehlerhaftes/veraltetes Anbieter-EPG überschreibt keine Sender mehr (bleibt als Fallback für weitere Sprachen aktiv)\n"
+                "• InfoBar-Fix unter DreamOS: Verhindert, dass eine beim Box-Start noch offene DreamOS-System-InfoBar leer im Hintergrund unter dem DMC-/IPTV-Player stehen bleibt\n\n"
                 "VERSION 3.7\n"
                 "• Neues Kasten-Design der linken Seitenleiste (TV, Musik, Social Media, Plugins, Meins) – komplett auf einer Seite sichtbar + 3 Ansichtsmodi (Fest / Auto-Klapp / OK-Klapp auf GRÜN & in den Einstellungen)\n"
                 "• Gebündelte Favoriten & Verlauf unter „Meins“: IPTV-Serien, IPTV-Filme, IPTV-Live-Sender, Mediatheken, Radio, Podcasts & YouTube an einem Ort vereint\n"

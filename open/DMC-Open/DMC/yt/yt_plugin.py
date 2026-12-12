@@ -126,6 +126,29 @@ def _set_widget_pixmap(widget, ptr):
 
 
 # ================================================================ Listen-Widget
+
+def _hide_system_infobar():
+    """Blendet eine evtl. noch sichtbare/gesperrte DreamOS-System-InfoBar im Hintergrund sofort aus."""
+    try:
+        from Screens.InfoBar import InfoBar
+        ib = InfoBar.instance
+        if ib is not None:
+            if hasattr(ib, "hideTimer"):
+                try:
+                    ib.hideTimer.stop()
+                except Exception:
+                    pass
+            try:
+                ib._InfoBarShowHide__locked = 0
+            except Exception:
+                pass
+            try:
+                ib.hide()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
 class YTList(MenuList):
     def __init__(self, width, row_h, font_big=22, font_small=17):
         MenuList.__init__(self, [], enableWrapAround=False, content=eListboxPythonMultiContent)
@@ -260,6 +283,7 @@ class DMCYTPlayerScreen(
         self.hide_timer = make_timer()
         self._hide_conn = connect_timer(self.hide_timer, self._hide_osd)
 
+        _hide_system_infobar()
         InfoBarBase.__init__(self, steal_current_service=True)
         InfoBarAudioSelection.__init__(self)
         InfoBarSubtitleSupport.__init__(self)

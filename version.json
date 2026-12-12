@@ -1,5 +1,5 @@
 {
-  "version": "3.7",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.7_all.deb",
-  "changelog": "• Neues Kasten-Design links (TV, Musik, Social Media, Plugins, Meins) inkl. 3 Ansichtsmodi (Fest / Auto / OK-Klapp)\n• Gebündelte Favoriten & Verlauf unter „Meins“ (IPTV-Serien, Filme, Live-TV, Mediatheken, Podcasts & YouTube)\n• YouTube im übersichtlichen Kodi-Stil mit Icons + „Themen & Live“\n• Neu: „TV → Sport“ (80+ Live-Sport-Sender mit EPG & Sportschau/sportstudio), „Musik → Podcasts & Hörbücher“ & „TV → Live-Cams & Welt“\n• Strikter 1-Connection-IPTV-Schutz & automatische FFmpeg-TS-Wiedergabe für >2-GB-MP4-Streams"
+  "version": "3.8",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.8_all.deb",
+  "changelog": "• EPG-Priorität auf GitHub-Cloud-EPG gedreht (DE, AT, CH, NL, BE & TR): 100 % echte TV-Zeiten & volle deutsche Beschreibungen in 0 ms aus dem RAM (Anbieter-EPG bleibt Fallback für weitere Sprachen)\n• InfoBar-Fix unter DreamOS: Keine hängenbleibende leere System-InfoBar mehr im Hintergrund\n• Inkl. aller Neuerungen aus v3.7 (Kasten-Sidebar, gebündeltes „Meins“, Kodi-YouTube, Sport, Podcasts & Live-Cams)"
 }
