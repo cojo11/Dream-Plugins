@@ -28,6 +28,7 @@ except ImportError:
     from urllib.parse import urlparse, parse_qs
 
 from . import i18n
+import socket
 
 USER_AGENT = "LineaIPTV/1.1 (DreamOS)"
 CHUNK_SIZE = 32768  # 32 KB
@@ -35,10 +36,12 @@ FFMPEG_BIN = "/usr/bin/ffmpeg"
 
 
 class _StreamSlot(object):
-    def __init__(self, url, max_bytes, use_ffmpeg=False):
+    def __init__(self, url, max_bytes, use_ffmpeg=False, start_sec=0, is_live_src=True):
         self.url = i18n.u8(url)
         self.max_bytes = max(512 * 1024, int(max_bytes))
         self.use_ffmpeg = bool(use_ffmpeg)
+        self.start_sec = max(0, int(start_sec or 0))
+        self.is_live_src = bool(is_live_src)
         self.prebuf_bytes = (192 * 1024) if self.use_ffmpeg else min(768 * 1024, max(256 * 1024, self.max_bytes // 5))
         self.chunks = deque()
         self.buffered = 0
@@ -54,6 +57,7 @@ class _StreamSlot(object):
         self.producer_started = False
         self.seek_offset = 0
         self.proc = None
+        self.active_resp = None
 
 
 class _VodReader(object):
@@ -68,6 +72,7 @@ class _VodReader(object):
         self.eof = False
         self.cond = threading.Condition()
         self.stop_event = threading.Event()
+        self.active_resp = None
 
 
 class _VodMeta(object):
@@ -85,6 +90,37 @@ class _VodMeta(object):
         self.stop_event = threading.Event()
 
 
+def _close_resp_hard(resp):
+    if resp is None:
+        return
+    for attr_chain in (
+        ("fp", "_sock"),
+        ("fp", "raw", "_sock"),
+        ("_sock",),
+    ):
+        try:
+            obj = resp
+            for a in attr_chain:
+                obj = getattr(obj, a, None)
+                if obj is None:
+                    break
+            if obj is not None:
+                try:
+                    obj.shutdown(socket.SHUT_RDWR)
+                except Exception:
+                    pass
+                try:
+                    obj.close()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    try:
+        resp.close()
+    except Exception:
+        pass
+
+
 def _terminate_slot(slot):
     if slot is None:
         return
@@ -94,9 +130,13 @@ def _terminate_slot(slot):
             readers = list(slot.readers)
         for r in readers:
             r.stop_event.set()
+            _close_resp_hard(getattr(r, "active_resp", None))
+            r.active_resp = None
             with r.cond:
                 r.cond.notify_all()
         return
+    _close_resp_hard(getattr(slot, "active_resp", None))
+    slot.active_resp = None
     proc = getattr(slot, "proc", None)
     if proc is not None:
         try:
@@ -123,7 +163,7 @@ def _ssl_ctx():
 
 
 def _open_upstream(url, byte_offset=0, byte_end=None, timeout=15):
-    headers = {"User-Agent": USER_AGENT, "Connection": "keep-alive"}
+    headers = {"User-Agent": USER_AGENT, "Connection": "close"}
     if byte_offset > 0 or byte_end is not None:
         if byte_end is not None:
             headers["Range"] = "bytes=%d-%d" % (byte_offset, byte_end)
@@ -204,6 +244,9 @@ def _vod_producer_loop(reader):
         resp = None
         try:
             resp = _open_upstream(meta.url, byte_offset=cur_pos, timeout=10)
+            reader.active_resp = resp
+            if meta.stop_event.is_set() or reader.stop_event.is_set():
+                break
             code = getattr(resp, "getcode", lambda: 200)()
             if cur_pos > 0 and code != 206:
                 break
@@ -261,11 +304,9 @@ def _vod_producer_loop(reader):
                 continue
             break
         finally:
+            reader.active_resp = None
             if resp is not None:
-                try:
-                    resp.close()
-                except Exception:
-                    pass
+                _close_resp_hard(resp)
 
     with reader.cond:
         reader.eof = True
@@ -288,13 +329,17 @@ def _ffmpeg_producer_loop(slot):
                 "-reconnect_streamed", "1",
                 "-reconnect_delay_max", "2",
                 "-user_agent", USER_AGENT,
+            ]
+            if slot.start_sec > 0 and not slot.is_live_src:
+                cmd.extend(["-ss", str(int(slot.start_sec))])
+            cmd.extend([
                 "-i", slot.url,
                 "-map", "0:v:0",
                 "-map", "0:a:0?",
                 "-c", "copy",
                 "-f", "mpegts",
                 "-",
-            ]
+            ])
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             slot.proc = proc
             slot.content_type = "video/mp2t"
@@ -324,6 +369,15 @@ def _ffmpeg_producer_loop(slot):
 
             if slot.stop_event.is_set():
                 break
+            if not slot.is_live_src:
+                try:
+                    rc = proc.poll()
+                    if rc is None:
+                        rc = proc.wait()
+                except Exception:
+                    rc = 0
+                if rc == 0 and slot.total_read > 0:
+                    break
             if retries < 2:
                 retries += 1
                 time.sleep(0.4)
@@ -332,6 +386,15 @@ def _ffmpeg_producer_loop(slot):
         except Exception as e:
             if slot.stop_event.is_set():
                 break
+            if not slot.is_live_src:
+                try:
+                    rc = proc.poll()
+                    if rc is None:
+                        rc = proc.wait()
+                except Exception:
+                    rc = 0
+                if rc == 0 and slot.total_read > 0:
+                    break
             if retries < 2:
                 retries += 1
                 time.sleep(0.5)
@@ -368,6 +431,9 @@ def _producer_loop(slot):
         resp = None
         try:
             resp = _open_upstream(slot.url, byte_offset=offset)
+            slot.active_resp = resp
+            if slot.stop_event.is_set():
+                break
             ct = (resp.headers.get("Content-Type") or "").lower()
             slot.content_type = ct or "video/mp2t"
             if "mpegurl" in ct or slot.url.lower().split("?")[0].endswith(".m3u8"):
@@ -433,11 +499,9 @@ def _producer_loop(slot):
             slot.error = str(e)
             break
         finally:
+            slot.active_resp = None
             if resp is not None:
-                try:
-                    resp.close()
-                except Exception:
-                    pass
+                _close_resp_hard(resp)
 
     with slot.cond:
         slot.eof = True
@@ -701,7 +765,7 @@ def ensure_started():
         return _PORT
 
 
-def registrieren(url, buffer_mb, is_live=True, use_ffmpeg=True, force_ffmpeg=False):
+def registrieren(url, buffer_mb, is_live=True, use_ffmpeg=True, force_ffmpeg=False, start_sec=0):
     """
     Gibt (playback_url, slot_id, is_ts_muxed) zurück.
     - Live-HLS mit use_ffmpeg=True & vorhandenem /usr/bin/ffmpeg (oder force_ffmpeg=True für beliebige Live-Streams):
@@ -716,7 +780,7 @@ def registrieren(url, buffer_mb, is_live=True, use_ffmpeg=True, force_ffmpeg=Fal
     clean_path = raw_url.lower().split("?")[0]
     is_hls_url = clean_path.endswith(".m3u8")
 
-    if not is_live:
+    if not is_live and not (force_ffmpeg and os.path.exists(FFMPEG_BIN)):
         eff_mb = int(buffer_mb or 0)
         if eff_mb <= 0 or is_hls_url:
             return raw_url, None, False
@@ -731,7 +795,7 @@ def registrieren(url, buffer_mb, is_live=True, use_ffmpeg=True, force_ffmpeg=Fal
             _SLOTS[sid] = meta
         return "http://127.0.0.1:%d/vod?id=%s" % (port, sid), sid, False
 
-    can_ffmpeg = bool(is_live and (force_ffmpeg or (use_ffmpeg and is_hls_url)) and os.path.exists(FFMPEG_BIN))
+    can_ffmpeg = bool((force_ffmpeg or (is_live and use_ffmpeg and is_hls_url)) and os.path.exists(FFMPEG_BIN))
 
     if not can_ffmpeg and (int(buffer_mb or 0) <= 0 or is_hls_url):
         return raw_url, None, False
@@ -742,7 +806,7 @@ def registrieren(url, buffer_mb, is_live=True, use_ffmpeg=True, force_ffmpeg=Fal
 
     port = ensure_started()
     sid = uuid.uuid4().hex[:12]
-    slot = _StreamSlot(raw_url, eff_mb * 1024 * 1024, use_ffmpeg=can_ffmpeg)
+    slot = _StreamSlot(raw_url, eff_mb * 1024 * 1024, use_ffmpeg=can_ffmpeg, start_sec=start_sec, is_live_src=is_live)
     slot.producer_started = True
     with _SLOTS_LOCK:
         for old_id in list(_ACTIVE_IDS):

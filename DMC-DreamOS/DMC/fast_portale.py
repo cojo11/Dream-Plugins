@@ -1133,6 +1133,28 @@ _RADIO_GENRES = [
 ]
 
 
+def load_webradio_menu():
+    out = [
+        _menu("radio", "Webradio-Suche (Radio-Browser) …", "search", "radio",
+              plot="Suche in der weltweiten Radio-Browser-Datenbank nach deutschen Webradios.",
+              cat_name="Radio · Suche"),
+        _menu("radio", "Top-Sender Deutschland (Charts)", "radio_top", "DE",
+              plot="Die meistgehörten deutschen Radiosender.",
+              cat_name="Radio · Top DE"),
+        {"name": "── RADIO-GENRES (Radio-Browser) ──", "is_header": True, "portal": "radio"},
+    ]
+    for tag, title in _RADIO_GENRES:
+        out.append(_menu(
+            "radio",
+            title,
+            "radio_genre",
+            tag,
+            plot="Deutsche Webradio-Sender im Genre „%s“." % title,
+            cat_name="Radio · %s" % title,
+        ))
+    return out
+
+
 def load_radio_menu():
     out = [{"name": "── RADIO.DE ──", "is_header": True, "portal": "radio"}]
     out.extend(load_radiode_root())
@@ -1653,4 +1675,491 @@ def resolve_live_stream(item):
     if nr == "redirect":
         return resolve_redirect(ra or "")
     return item.get("url") or ""
+
+
+# ================================================================ 6) Sport-Hub (Live-Sport-TV mit EPG + Mediatheken + Sportradio)
+_SPORT_KW_RE = re.compile(
+    r"(?i)\b(sport|sports|dazn|fifa|fußball|fussball|bundesliga|football|soccer|tennis|golf|poker|wpt|"
+    r"billiard|snooker|dart|darts|red\s*bull|motorvision|motorsport|motor\s*sport|racing|race|formel|formula|"
+    r"fight|mma|ufc|glory|wrestling|wwe|impact|boxen|boxing|surf|waves|sail|outdoor|extreme|ski|biathlon|"
+    r"nba|nfl|nhl|mlb|handball|basketball|eishockey|dyn|df1|equidia|pferde|angeln|fishing)\b"
+)
+
+
+def _is_sport_channel(it):
+    cat = mc_store.to_unicode(it.get("cat_name") or "")
+    nm = mc_store.to_unicode(it.get("ch_name") or it.get("name") or "")
+    return bool(_SPORT_KW_RE.search(cat) or _SPORT_KW_RE.search(nm))
+
+
+def load_fast_sport_channels():
+    buckets = {}
+    lock = threading.Lock()
+    sources = [
+        ("samsung", lambda: load_samsung_category("__ALL__")),
+        ("pluto", lambda: load_pluto_category("__ALL__")),
+        ("rakuten", lambda: load_rakuten_category("__ALL__")),
+        ("lg", lambda: load_lg_category("__ALL__")),
+        ("tcl", lambda: load_tcl_category("__ALL__")),
+    ]
+
+    def _run_src(key, fn):
+        try:
+            rows = [x for x in (fn() or []) if _is_sport_channel(x)]
+        except Exception:
+            rows = []
+        with lock:
+            buckets[key] = rows
+
+    threads = []
+    for k, fn in sources:
+        t = threading.Thread(target=_run_src, args=(k, fn))
+        t.daemon = True
+        t.start()
+        threads.append(t)
+    for t in threads:
+        t.join(10.0)
+
+    out = []
+    seen_names = set()
+    brand_map = {
+        "samsung": "Samsung",
+        "pluto": "Pluto TV",
+        "rakuten": "Rakuten",
+        "lg": "LG",
+        "tcl": "TCL",
+    }
+    for k, _fn in sources:
+        b_lbl = brand_map.get(k, k)
+        for it in (buckets.get(k) or []):
+            base_nm = mc_store.to_unicode(it.get("ch_name") or it.get("name") or "").strip()
+            nk = _norm_fast_key(base_nm)
+            if not nk:
+                continue
+            row = dict(it)
+            if nk in seen_names:
+                row["ch_name"] = "%s [%s]" % (base_nm, b_lbl)
+                row["name"] = row["ch_name"]
+            else:
+                seen_names.add(nk)
+            out.append(row)
+    out.sort(key=lambda x: (0 if x.get("epg_now") else 1, (x.get("ch_name") or x.get("name") or "").lower()))
+    return out
+
+
+def load_sport_menu():
+    return [
+        {"name": "── LIVE-SPORT TV & RADIO ──", "is_header": True, "portal": "sport"},
+        _menu("sport", "Alle kostenlosen Live-Sport-Sender (mit Live-EPG)", "sport_fast_live", "all",
+              plot="Alle freien Sport-TV-Sender aus Samsung TV Plus, Pluto TV, Rakuten TV, LG Channels & TCL Channel gebündelt mit laufender Sendung (DAZN Fast/Rise, SPORT1, Red Bull TV, FIFA+, Motorvision, More Than Sports, Tennis, Billiard, Poker …).",
+              cat_name="Sport · Gratis Live-TV"),
+        _menu("radio", "Live-Sportradio & Bundesliga-Konferenz (Radio.de)", "rde_sport", "sport",
+              plot="1. Bundesliga, 2. Bundesliga, 3. Liga, Fanradios, Fußball, Tennis & US-Sport live im Audio-Stream.",
+              cat_name="Sport · Live-Radio"),
+        {"name": "── SPORT-MEDIATHEKEN & HIGHLIGHTS ──", "is_header": True, "portal": "sport"},
+        _menu("sport", "ARD Sportschau (Aktuelle Sendungen & Highlights)", "sport_mvw", {"ch": "ARD", "q": "Sportschau"},
+              plot="Alle aktuellen Sportschau-Sendungen, Bundesliga, Wintersport & Zusammenfassungen aus der ARD Mediathek.",
+              cat_name="Sport · ARD Sportschau"),
+        _menu("sport", "ZDF sportstudio (Reportagen & Highlights)", "sport_mvw", {"ch": "ZDF", "q": "sportstudio"},
+              plot="Das aktuelle sportstudio, sportstudio reportage & Live-Mitschnitte aus der ZDF Mediathek.",
+              cat_name="Sport · ZDF sportstudio"),
+        _menu("sport", "Fußball & Bundesliga (Alle Mediatheken)", "sport_mvw", {"ch": "", "q": "Fußball"},
+              plot="Fußball-Sendungen, Pokal, Bundesliga & Dokus aus ARD, ZDF, 3sat, BR, WDR, NDR, SWR, MDR, ORF & SRF.",
+              cat_name="Sport · Fußball"),
+        _menu("sport", "Wintersport, Biathlon & Skispringen", "sport_mvw", {"ch": "", "q": "Wintersport"},
+              plot="Aktuelle Wintersport-Übertragungen & Highlights aus ARD, ZDF, ORF & SRF.",
+              cat_name="Sport · Wintersport"),
+        _menu("sport", "ORF Sport & SRF Sport (Österreich / Schweiz)", "sport_mvw", {"ch": "ORF", "q": "Sport"},
+              plot="Aktuelle Sportsendungen aus Österreich und der Schweiz.",
+              cat_name="Sport · ORF / SRF"),
+        _menu("sport", "YouTube Sport-Highlights (1080p · Bundesliga, CL, F1, Darts)", "yt_inline_query",
+              {"q": "sport highlights deutsch bundesliga champions league formel 1", "live": False, "label": "Sport-Highlights"},
+              plot="Aktuelle deutschsprachige Sport-Highlights auf YouTube in bis zu 1080p Full-HD.",
+              cat_name="Sport · YouTube 1080p"),
+        _menu("sport", "YouTube Live-Sport & Events (Jetzt Live)", "yt_inline_query",
+              {"q": "sport live deutsch stream", "live": True, "label": "Live-Sport"},
+              plot="Aktuell laufende Sport-Livestreams auf YouTube.",
+              cat_name="Sport · YouTube Live"),
+        _menu("sport", "Sport-Sendung in Mediatheken suchen …", "search", "sport_mvw",
+              plot="Gezielt nach einer Sportart, Mannschaft oder Sendung in allen Mediatheken suchen.",
+              cat_name="Sport · Suche"),
+    ]
+
+
+# ================================================================ 7) Podcasts & Hörbücher (ARD Audiothek + Apple/RSS + Radio.de)
+_ITUNES_GENRES = [
+    ("", "Top 50 Podcasts Deutschland (Charts)"),
+    ("1488", "True Crime (Kriminalfälle)"),
+    ("1303", "Comedy & Unterhaltung"),
+    ("1489", "Nachrichten & Politik"),
+    ("1545", "Sport & Fußball"),
+    ("1533", "Wissen & Wissenschaft"),
+    ("1462", "Geschichte & Zeitgeschehen"),
+    ("1318", "Technik & Digitales"),
+    ("1324", "Gesellschaft, Kultur & Talk"),
+    ("1512", "Gesundheit & Fitness"),
+]
+
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_html(txt):
+    if not txt:
+        return ""
+    s = mc_store.to_unicode(txt)
+    s = re.sub(r"(?i)<\s*(br|p|/p|li)\s*/?\s*>", "\n", s)
+    s = _HTML_TAG_RE.sub("", s)
+    for k, v in (("&amp;", "&"), ("&quot;", '"'), ("&#39;", "'"), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " ")):
+        s = s.replace(k, v)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def load_podcasts_menu():
+    out = [
+        _menu("podcast", "Podcast suchen (alle freien RSS-Podcasts) …", "search", "itunes_pod",
+              plot="Durchsucht das komplette deutsche & internationale Podcast-Verzeichnis (werbefreie Original-RSS-Feeds).",
+              cat_name="Podcasts · Suche"),
+        {"name": "── HÖRBÜCHER & HÖRSPIELE (ARD AUDIOTHEK) ──", "is_header": True, "portal": "ard_aud"},
+        _menu("ard_aud", "Hörbücher & Lesungen", "ard_aud_cat", "42914713",
+              plot="Komplette Hörbücher, Romane und Lesungen kostenlos und werbefrei aus der ARD Audiothek.",
+              cat_name="ARD Audiothek · Hörbücher"),
+        _menu("ard_aud", "Hörspiele & Krimis", "ard_aud_cat", "42914712",
+              plot="ARD Radio-Tatort, Krimi-Hörspiele, Science-Fiction & Literatur-Hörspiele.",
+              cat_name="ARD Audiothek · Hörspiele"),
+        _menu("ard_aud", "True Crime & Doku-Podcasts (ARD)", "ard_aud_cat", "63764892",
+              plot="Spannende echte Kriminalfälle und investigative Serien der ARD.",
+              cat_name="ARD Audiothek · True Crime"),
+        _menu("ard_aud", "Alle 18 Rubriken der ARD Audiothek", "ard_aud_cats", "all",
+              plot="Wissen, Geschichte, Politik, Comedy, Kinder-Hörspiele, Musik & mehr aus der ARD Audiothek.",
+              cat_name="ARD Audiothek · Rubriken"),
+        {"name": "── TOP-PODCASTS DEUTSCHLAND (RSS-CHARTS) ──", "is_header": True, "portal": "podcast"},
+    ]
+    for gid, gtitle in _ITUNES_GENRES:
+        out.append(_menu(
+            "podcast",
+            gtitle,
+            "itunes_top",
+            gid,
+            plot="Die aktuell beliebtesten deutschen Podcasts in der Rubrik „%s“ (direkt über den Original-RSS-Feed)." % gtitle,
+            cat_name="Podcasts · %s" % gtitle,
+        ))
+    out.append(_menu(
+        "radio",
+        "Radio.de Top-100 Podcasts",
+        "rde_pods",
+        "top",
+        plot="Top-100 Podcast-Charts und Suche über radio.de.",
+        cat_name="Radio.de · Podcasts",
+    ))
+    return out
+
+
+def load_ard_audiothek_categories():
+    q = "{ editorialCategories { nodes { id title } } }"
+    d = _http_json("https://api.ardaudiothek.de/graphql", payload={"query": q}, timeout=10)
+    nodes = (((d.get("data") or {}).get("editorialCategories") or {}).get("nodes") or [])
+    out = []
+    for n in nodes:
+        cid = mc_store.to_unicode(n.get("id") or "").strip()
+        ttl = mc_store.to_unicode(n.get("title") or "").strip()
+        if not cid or not ttl:
+            continue
+        out.append(_menu(
+            "ard_aud",
+            ttl,
+            "ard_aud_cat",
+            cid,
+            plot="ARD Audiothek Rubrik „%s“." % ttl,
+            cat_name="ARD Audiothek · %s" % ttl,
+        ))
+    return out
+
+
+def load_ard_audiothek_category(cat_id):
+    safe_id = mc_store.to_unicode(cat_id or "").replace('"', '\\"').strip()
+    q = (
+        '{ editorialCategory(id: "%s") { title programSets(first: 50) { nodes { '
+        'id title synopsis numberOfElements image { url1X1 } publicationService { title } } } } }' % safe_id
+    )
+    d = _http_json("https://api.ardaudiothek.de/graphql", payload={"query": q}, timeout=10)
+    ec = ((d.get("data") or {}).get("editorialCategory") or {})
+    nodes = ((ec.get("programSets") or {}).get("nodes") or [])
+    out = []
+    for n in nodes:
+        sid = n.get("id") or ""
+        ttl = (n.get("title") or "ARD Audiothek").strip()
+        if not sid:
+            continue
+        svc = ((n.get("publicationService") or {}).get("title") or "ARD").strip()
+        cnt = int(n.get("numberOfElements") or 0)
+        img = ((n.get("image") or {}).get("url1X1") or "").replace("{width}", "400")
+        out.append(_menu(
+            "ard_aud",
+            "%s (%s · %d Folgen)" % (ttl, svc, cnt) if cnt else ("%s (%s)" % (ttl, svc)),
+            "ard_aud_show",
+            str(sid),
+            plot=(n.get("synopsis") or ttl).strip(),
+            cat_name="ARD Audiothek · %s" % svc,
+            logo=img,
+        ))
+    return out
+
+
+def load_itunes_top_podcasts(genre_id=""):
+    gid = mc_store.to_unicode(genre_id or "").strip()
+    if gid:
+        u = "https://itunes.apple.com/de/rss/toppodcasts/limit=50/genre=%s/json" % url_quote(mc_store.u8(gid))
+    else:
+        u = "https://itunes.apple.com/de/rss/toppodcasts/limit=50/json"
+    d = _http_json(u, timeout=10)
+    entries = ((d.get("feed") or {}).get("entry") or [])
+    if isinstance(entries, dict):
+        entries = [entries]
+    out = []
+    for idx, e in enumerate(entries, 1):
+        pid = (((e.get("id") or {}).get("attributes") or {}).get("im:id") or "").strip()
+        nm = ((e.get("im:name") or {}).get("label") or "Podcast").strip()
+        art = ((e.get("im:artist") or {}).get("label") or "").strip()
+        summ = ((e.get("summary") or {}).get("label") or "").strip()
+        cat = (((e.get("category") or {}).get("attributes") or {}).get("label") or "Podcast").strip()
+        imgs = e.get("im:image") or []
+        logo = (imgs[-1].get("label") if imgs and isinstance(imgs[-1], dict) else "") or ""
+        if not pid:
+            continue
+        plot = nm
+        if art:
+            plot += "\nvon %s" % art
+        if summ:
+            plot += "\n\n%s" % _strip_html(summ)
+        out.append(_menu(
+            "podcast",
+            "%d. %s" % (idx, nm),
+            "itunes_pod_eps",
+            {"id": pid, "name": nm, "logo": logo},
+            plot=plot,
+            cat_name="Podcast · %s" % cat,
+            logo=logo,
+        ))
+    return out
+
+
+def search_itunes_podcasts(query):
+    q = url_quote(mc_store.u8((query or "").strip()))
+    if not q:
+        return []
+    d = _http_json("https://itunes.apple.com/search?media=podcast&country=DE&limit=50&term=%s" % q, timeout=10)
+    out = []
+    for r in (d.get("results") or []):
+        feed = (r.get("feedUrl") or "").strip()
+        pid = str(r.get("collectionId") or "").strip()
+        if not feed and not pid:
+            continue
+        nm = (r.get("collectionName") or r.get("trackName") or "Podcast").strip()
+        art = (r.get("artistName") or "").strip()
+        gen = (r.get("primaryGenreName") or "Podcast").strip()
+        cnt = int(r.get("trackCount") or 0)
+        logo = (r.get("artworkUrl600") or r.get("artworkUrl100") or "").strip()
+        lbl = ("%s  ·  %s (%d)" % (nm, art, cnt)) if (art and cnt) else (("%s  ·  %s" % (nm, art)) if art else nm)
+        out.append(_menu(
+            "podcast",
+            lbl,
+            "itunes_pod_eps",
+            {"id": pid, "feed": feed, "name": nm, "logo": logo},
+            plot="%s\nvon %s\nGenre: %s (%d Folgen)" % (nm, art or "—", gen, cnt),
+            cat_name="Podcast · %s" % gen,
+            logo=logo,
+        ))
+    return out
+
+
+def _local_tag(tag):
+    if not tag:
+        return ""
+    return tag.split("}", 1)[-1] if "}" in tag else tag
+
+
+def load_podcast_rss_episodes(arg):
+    info = arg if isinstance(arg, dict) else {"id": mc_store.to_unicode(arg or "")}
+    feed_url = mc_store.to_unicode(info.get("feed") or "").strip()
+    pid = mc_store.to_unicode(info.get("id") or "").strip()
+    show_nm = mc_store.to_unicode(info.get("name") or "Podcast").strip()
+    show_logo = mc_store.to_unicode(info.get("logo") or "").strip()
+
+    if not feed_url and pid:
+        lk = _http_json("https://itunes.apple.com/lookup?id=%s&country=DE" % url_quote(mc_store.u8(pid)), timeout=10)
+        res = lk.get("results") or []
+        if res and isinstance(res[0], dict):
+            feed_url = (res[0].get("feedUrl") or "").strip()
+            if not show_nm or show_nm == "Podcast":
+                show_nm = (res[0].get("collectionName") or show_nm).strip()
+            if not show_logo:
+                show_logo = (res[0].get("artworkUrl600") or res[0].get("artworkUrl100") or "").strip()
+    if not feed_url:
+        raise RuntimeError("Kein RSS-Feed für diesen Podcast gefunden.")
+
+    raw = _http_get(feed_url, timeout=14)
+    try:
+        root = ET.fromstring(raw)
+    except Exception:
+        # Sanitize stray control chars in broken feeds
+        cleaned_xml = re.sub(b"[\x00-\x08\x0b\x0c\x0e-\x1f]", b"", raw)
+        root = ET.fromstring(cleaned_xml)
+
+    ch_node = None
+    for el in root.iter():
+        if _local_tag(el.tag) == "channel":
+            ch_node = el
+            break
+    if ch_node is None:
+        ch_node = root
+
+    for c in list(ch_node):
+        lt = _local_tag(c.tag)
+        if lt == "title" and (c.text or "").strip() and show_nm == "Podcast":
+            show_nm = mc_store.to_unicode(c.text).strip()
+        elif lt == "image" and not show_logo:
+            href = c.attrib.get("href") or ""
+            if href:
+                show_logo = mc_store.to_unicode(href).strip()
+            else:
+                for sub in list(c):
+                    if _local_tag(sub.tag) == "url" and (sub.text or "").strip():
+                        show_logo = mc_store.to_unicode(sub.text).strip()
+                        break
+
+    out = []
+    for item in ch_node.iter():
+        if _local_tag(item.tag) != "item":
+            continue
+        ttl = ""
+        audio_u = ""
+        desc = ""
+        dur_txt = ""
+        pub_txt = ""
+        ep_logo = ""
+        for sub in list(item):
+            lt = _local_tag(sub.tag)
+            if lt == "title" and not ttl:
+                ttl = mc_store.to_unicode(sub.text or "").strip()
+            elif lt == "enclosure" and not audio_u:
+                u_cand = (sub.attrib.get("url") or "").strip()
+                if u_cand:
+                    audio_u = mc_store.to_unicode(u_cand)
+            elif lt in ("description", "summary", "encoded") and len(sub.text or "") > len(desc):
+                desc = mc_store.to_unicode(sub.text or "")
+            elif lt == "duration" and not dur_txt:
+                raw_d = mc_store.to_unicode(sub.text or "").strip()
+                if raw_d.isdigit():
+                    dur_txt = mc_store.to_unicode(mc_store.fmt_sec(int(raw_d)))
+                else:
+                    dur_txt = raw_d
+            elif lt == "pubDate" and not pub_txt:
+                pub_txt = mc_store.to_unicode(sub.text or "").strip()[:16]
+            elif lt == "image" and not ep_logo:
+                ep_logo = mc_store.to_unicode(sub.attrib.get("href") or "").strip()
+        if not audio_u:
+            continue
+        clean_desc = _strip_html(desc)
+        out.append({
+            "portal": "podcast",
+            "id": "pod_" + mc_store.to_unicode(audio_u[-48:]),
+            "name": ttl or "Folge",
+            "ch_name": show_nm,
+            "url": audio_u,
+            "logo": ep_logo or show_logo,
+            "cat_name": "Podcast · %s" % show_nm,
+            "duration": dur_txt or "Podcast",
+            "date": pub_txt,
+            "plot": ("%s (%s)\n\n%s" % (show_nm, pub_txt, clean_desc)).strip() if pub_txt else ("%s\n\n%s" % (show_nm, clean_desc)).strip(),
+            "is_live": False,
+            "is_audio": True,
+        })
+        if len(out) >= 80:
+            break
+    return out
+
+
+# ================================================================ 8) Live-Cams & Welt (24/7 Live-Streams in 1080p)
+def load_live_cams_menu():
+    return [
+        _menu("cams", "Häfen, Schiffe & Küsten (Hamburg, Nord-/Ostsee, Venedig)", "yt_inline_query",
+              {"q": "live webcam hafen schiffe elbe nordsee ostsee port", "live": True, "label": "Häfen & Küsten Live"},
+              plot="24/7 Live-Webcams aus Häfen, Elbe, Nord- & Ostsee, Kreuzfahrtschiffe und Küstenorten.",
+              cat_name="Live-Cams · Häfen & Meer"),
+        _menu("cams", "Alpen, Berge & Panoramen (24/7 Live)", "yt_inline_query",
+              {"q": "live webcam alpen berge panorama schweiz österreich bayern", "live": True, "label": "Alpen & Berge Live"},
+              plot="Live-Panoramakameras aus den Alpen (Bayern, Österreich, Schweiz, Südtirol).",
+              cat_name="Live-Cams · Alpen & Berge"),
+        _menu("cams", "Flughäfen & Runway-Spotting (24/7 Live)", "yt_inline_query",
+              {"q": "airport live cam runway plane spotting", "live": True, "label": "Airport Live-Cams"},
+              plot="Starts und Landungen live an internationalen Flughäfen mit Funk & Rollfeld-Blick.",
+              cat_name="Live-Cams · Flughäfen"),
+        _menu("cams", "Weltall, ISS & Erde von oben (NASA / Space Live)", "yt_inline_query",
+              {"q": "earth from space iss live nasa starbase", "live": True, "label": "Weltall & ISS Live"},
+              plot="Live-Blick aus dem Orbit auf die Erde, ISS-Außenkameras & Raumfahrt-Livestreams.",
+              cat_name="Live-Cams · Weltall"),
+        _menu("cams", "Strände, Inseln & Sonne (24/7 Live)", "yt_inline_query",
+              {"q": "beach live cam ocean tropic 4k", "live": True, "label": "Strände Live"},
+              plot="Entspannende Live-Strandkameras mit Meeresrauschen aus aller Welt.",
+              cat_name="Live-Cams · Strände"),
+        _menu("cams", "Tiere, Safari & Natur-Webcams (24/7 Live)", "yt_inline_query",
+              {"q": "wildlife safari animal live cam waterhole", "live": True, "label": "Natur & Tiere Live"},
+              plot="Afrikanische Wasserlöcher, Vogelnester, Aquarien & Wildtier-Kameras live.",
+              cat_name="Live-Cams · Tiere & Natur"),
+        _menu("cams", "Weltstädte 24/7 (Tokio, New York, London, Venedig)", "yt_inline_query",
+              {"q": "live webcam city 24/7 tokyo new york times square venice", "live": True, "label": "Weltstädte Live"},
+              plot="Berühmte Plätze und Skylines weltweit rund um die Uhr live.",
+              cat_name="Live-Cams · Weltstädte"),
+        _menu("cams", "Eisenbahn & Bahnhöfe / Railcams (24/7 Live)", "yt_inline_query",
+              {"q": "railcam live train webcam", "live": True, "label": "Railcams Live"},
+              plot="Live-Kameras an Bahnstrecken, Gebirgsbahnen und Knotenbahnhöfen.",
+              cat_name="Live-Cams · Eisenbahn"),
+        _menu("cams", "Beliebige Live-Webcam weltweit suchen …", "search", "yt_live_cam",
+              plot="Nach jedem Ort, Land, Flughafen oder Hafen als Live-Webcam suchen.",
+              cat_name="Live-Cams · Suche"),
+    ]
+
+
+def load_yt_inline_query(arg):
+    from .yt import yt_api
+    if isinstance(arg, dict):
+        q = arg.get("q") or "live webcam"
+        only_live = bool(arg.get("live"))
+        lbl = arg.get("label") or "YouTube"
+    else:
+        q = mc_store.to_unicode(arg or "live")
+        only_live = False
+        lbl = "YouTube"
+    params = "EgJAAQ%3D%3D" if only_live else ""
+    vids = yt_api.search_youtube(q, params=params, cat_label=lbl)
+    out = []
+    for v in (vids or []):
+        if not isinstance(v, dict) or not v.get("videoId"):
+            continue
+        is_lv = bool(v.get("is_live") or only_live)
+        v_copy = dict(v)
+        v_copy["is_live"] = is_lv
+        ch_lbl = mc_store.to_unicode(v.get("channel") or "").strip()
+        out.append({
+            "portal": "yt",
+            "mc_kind": "yt_video",
+            "id": "yt:%s" % v["videoId"],
+            "name": v.get("name") or "Live",
+            "logo": v.get("logo") or "",
+            "cat_name": ("%s · %s" % (lbl, ch_lbl)) if ch_lbl else lbl,
+            "duration": "LIVE" if is_lv else (v.get("duration") or "HD"),
+            "plot": v.get("plot") or v.get("name") or "",
+            "is_live": is_lv,
+            "yt_raw": v_copy,
+        })
+    return out
+
+
+def search_yt_live_cams(query):
+    q = mc_store.to_unicode(query or "").strip()
+    if not q:
+        return []
+    return load_yt_inline_query({"q": "%s live webcam cam" % q, "live": True, "label": "Live-Cam: %s" % q})
+
 

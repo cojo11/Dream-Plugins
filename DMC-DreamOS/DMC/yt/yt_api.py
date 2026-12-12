@@ -91,18 +91,19 @@ RANGE_CHUNK = 524288  # 512 KB (YouTube CDN limitiert Audio-Chunks > ~1.5 MB)
 FFMPEG_BIN = "/usr/bin/ffmpeg"
 
 CATEGORIES = [
-    {"id": "search", "name": "Suche & Suchverlauf", "group": "main"},
-    {"id": "subs", "name": "Meine Abos & Konto", "group": "main"},
-    {"id": "cat:doku", "name": "Dokus & Reportagen", "query": "doku deutsch komplett hd", "group": "main"},
-    {"id": "cat:film", "name": "Ganze Filme (Deutsch)", "query": "ganzer film deutsch komplett hd", "group": "main"},
-    {"id": "cat:musik", "name": "Musik & Konzerte", "query": "konzert live full hd", "group": "main"},
-    {"id": "cat:sport", "name": "Sport & Highlights", "query": "sport highlights deutsch 2026", "group": "main"},
-    {"id": "cat:live", "name": "Nachrichten & Live-TV", "query": "nachrichten live deutsch", "params": "EgJAAQ%3D%3D", "group": "main"},
-    {"id": "cat:comedy", "name": "Comedy & Kabarett", "query": "kabarett comedy deutsch komplett", "group": "main"},
-    {"id": "cat:wissen", "name": "Wissenschaft & Technik", "query": "wissenschaft technik doku deutsch", "group": "main"},
-    {"id": "cat:gaming", "name": "Gaming & Let's Play", "query": "gaming deutsch", "group": "main"},
-    {"id": "fav", "name": "Favoriten", "group": "pers"},
-    {"id": "recent", "name": "Verlauf", "group": "pers"},
+    {"id": "subs", "name": "Meine Abonnements", "icon": "yt_subs.png", "group": "main"},
+    {"id": "home", "name": "Empfehlungen", "icon": "yt_home.png", "group": "main"},
+    {"id": "related", "name": "Ähnliche Videos", "icon": "yt_related.png", "group": "main"},
+    {"id": "trending", "name": "Angesagt", "icon": "yt_trending.png", "query": "deutschland", "params": "CAMSBAgDEAE%3D", "group": "main"},
+    {"id": "search", "name": "Suchen", "icon": "yt_search.png", "group": "main"},
+    {"id": "my_channel", "name": "Mein Kanal", "icon": "yt_channel.png", "group": "main"},
+    {"id": "watch_later", "name": "Später ansehen", "icon": "yt_watchlater.png", "group": "main"},
+    {"id": "liked", "name": "Positiv bewertete Videos", "icon": "yt_liked.png", "group": "main"},
+    {"id": "disliked", "name": "Negativ bewertete Videos", "icon": "yt_disliked.png", "group": "main"},
+    {"id": "recent", "name": "Verlauf", "icon": "yt_history.png", "group": "main"},
+    {"id": "playlists", "name": "Wiedergabelisten", "icon": "yt_playlists.png", "group": "main"},
+    {"id": "fav", "name": "Favoriten", "icon": "yt_fav.png", "group": "main"},
+    {"id": "explore", "name": "Themen & Live", "icon": "yt_explore.png", "group": "main"},
 ]
 
 _CAT_CACHE = {}
@@ -873,103 +874,264 @@ button.red{background:#E53935;} h2{color:#E5B243;margin-top:0;} ol{line-height:1
 ACCOUNT_WEB = YTAccountWeb(8766)
 
 
+def rate_video_remote(video_id, rating):
+    """Sendet Positiv/Negativ-Bewertung ('like' | 'dislike' | 'none') an das verknüpfte YouTube-Konto."""
+    if not video_id or not yt_store.has_account():
+        return False
+    ep_map = {"like": "like/like", "dislike": "like/dislike", "none": "like/removelike"}
+    ep = ep_map.get(rating)
+    if not ep:
+        return False
+    try:
+        ctx, ua = _auth_client()
+        _post_json(
+            "https://www.youtube.com/youtubei/v1/" + ep,
+            {"context": {"client": ctx}, "target": {"videoId": yt_store.to_unicode(video_id)}},
+            ua=ua,
+            use_auth=True,
+        )
+        _CAT_CACHE.pop("liked", None)
+        return True
+    except Exception:
+        return False
+
+
+def add_watch_later_remote(video_id):
+    if not video_id or not yt_store.has_account():
+        return False
+    try:
+        ctx, ua = _auth_client()
+        _post_json(
+            "https://www.youtube.com/youtubei/v1/browse/edit_playlist",
+            {
+                "context": {"client": ctx},
+                "playlistId": "WL",
+                "actions": [{"addedVideoId": yt_store.to_unicode(video_id), "action": "ACTION_ADD_VIDEO"}],
+            },
+            ua=ua,
+            use_auth=True,
+        )
+        _CAT_CACHE.pop("watch_later", None)
+        return True
+    except Exception:
+        return False
+
+
+def _login_prompt_row(sub_hint=""):
+    return {
+        "id": "yt_acct_oauth",
+        "name": "Mit Handy anmelden (einfacher TV-Code)",
+        "is_action": "acct_oauth",
+        "icon_name": "yt_channel.png",
+        "cat_name": "YouTube Konto · Ohne PC",
+        "duration": "Anmelden",
+        "plot": (
+            (sub_hint + "\n\n") if sub_hint else ""
+        ) + "Ganz einfach ohne PC: Die Box zeigt einen kurzen Code an. Am Handy google.com/device öffnen, Code eintippen und ‚Zulassen‘ drücken — fertig!",
+        "logo": "",
+    }
+
+
+def _dedup_videos(*lists):
+    out = []
+    seen = set()
+    for lst in lists:
+        for it in (lst or []):
+            if not isinstance(it, dict):
+                continue
+            vid = it.get("videoId") or it.get("id") or ""
+            if vid and vid not in seen:
+                seen.add(vid)
+                out.append(it)
+    return out
+
+
 def load_category(cat_id):
+    logged = yt_store.has_account()
+    subs = yt_store.subscriptions()
+
     if cat_id == "fav":
         return yt_store.favorites()
+
     if cat_id == "recent":
-        return yt_store.recent_list()
+        loc = yt_store.recent_list()
+        rem = []
+        if logged:
+            try:
+                rem = load_browse_videos("FEhistory", label="Verlauf")
+            except Exception:
+                rem = []
+        return _dedup_videos(loc, rem)
+
     if cat_id == "subs":
         rows = []
-        logged = yt_store.has_account()
-        subs = yt_store.subscriptions()
-        if not logged:
+        if logged:
             rows.append({
-                "id": "yt_acct_oauth",
-                "name": "Mit Handy anmelden (einfacher TV-Code)",
-                "is_action": "acct_oauth",
-                "cat_name": "YouTube Konto · Ohne PC",
-                "duration": "Nicht verbunden",
-                "plot": "Ganz einfach ohne PC: Die Box zeigt einen kurzen Code an. Am Handy google.com/device öffnen, Code eintippen und ‚Zulassen‘ drücken — fertig!",
+                "id": "yt_acct_channels",
+                "name": "Abonnierte Kanäle anzeigen",
+                "is_action": "acct_channels",
+                "icon_name": "yt_subs.png",
+                "cat_name": "Meine Abonnements · Kanäle",
+                "duration": "",
+                "plot": "Öffnet die Liste aller Kanäle, die in deinem Google-Konto abonniert sind.",
                 "logo": "",
             })
-        else:
+            if subs:
+                rows.append({
+                    "id": "yt_local_subs_all",
+                    "name": "Am TV gemerkte Kanäle (%d)" % len(subs),
+                    "is_action": "local_subs_all",
+                    "icon_name": "yt_channel.png",
+                    "cat_name": "Lokale Kanal-Abos",
+                    "duration": "",
+                    "plot": "Neueste Videos deiner direkt am TV abonnierten Kanäle.",
+                    "logo": "",
+                })
+            try:
+                rows.extend(load_account_feed())
+            except Exception:
+                if subs:
+                    rows.extend(load_local_subs_feed())
+            return rows
+        rows.append(_login_prompt_row("Für deine Google-Konto-Abonnements bitte einmalig per Handy-Code anmelden."))
+        if subs:
+            rows.append({
+                "id": "yt_local_subs_all",
+                "name": "Alle am TV abonnierten Kanäle laden (%d)" % len(subs),
+                "is_action": "local_subs_all",
+                "icon_name": "yt_subs.png",
+                "cat_name": "Kanal-Abos (Direkt am TV)",
+                "duration": "",
+                "plot": "Neueste Videos aller direkt am TV gemerkten Kanäle.",
+                "logo": "",
+            })
+            for s in subs:
+                rows.append({
+                    "id": "yt_sub_ch_" + (s.get("channelId") or ""),
+                    "name": "Kanal: %s" % (s.get("channel") or s.get("channelId") or ""),
+                    "is_action": "open_channel",
+                    "channelId": s.get("channelId") or "",
+                    "channel": s.get("channel") or "",
+                    "cat_name": "Abonnierter Kanal",
+                    "duration": "",
+                    "plot": "Neueste Videos von „%s“ laden." % (s.get("channel") or ""),
+                    "logo": "",
+                })
+        return rows
+
+    if cat_id == "home":
+        if logged:
+            try:
+                res = load_browse_videos("FEwhat_to_watch", label="Empfehlungen")
+                if res:
+                    return res
+            except Exception:
+                pass
+        seed = (yt_store.recent_list() or yt_store.favorites() or [None])[0]
+        if seed and seed.get("videoId"):
+            try:
+                rel = load_related(seed["videoId"])
+                if rel:
+                    return rel
+            except Exception:
+                pass
+        return search_youtube("deutschland", params="CAMSBAgDEAE%3D", cat_label="Empfehlungen")
+
+    if cat_id == "related":
+        seed = None
+        for cand_list in (yt_store.recent_list(), yt_store.favorites()):
+            for x in (cand_list or []):
+                if isinstance(x, dict) and x.get("videoId"):
+                    seed = x
+                    break
+            if seed:
+                break
+        if not seed and logged:
+            try:
+                hist = load_browse_videos("FEhistory", label="Verlauf")
+                if hist:
+                    seed = hist[0]
+            except Exception:
+                pass
+        if seed and seed.get("videoId"):
+            rel = load_related(seed["videoId"])
+            if rel:
+                stitle = yt_store.to_unicode(seed.get("name") or "")[:36]
+                for r in rel:
+                    if stitle:
+                        r["cat_name"] = "Ähnlich zu „%s“" % stitle
+                return rel
+        return load_category("home")
+
+    if cat_id == "trending":
+        now = time.time()
+        hit = _CAT_CACHE.get("trending")
+        if hit and (now - hit[0]) < 600:
+            return list(hit[1])
+        res = search_youtube("deutschland", params="CAMSBAgDEAE%3D", cat_label="Angesagt")
+        _CAT_CACHE["trending"] = (now, res)
+        return list(res)
+
+    if cat_id == "search":
+        rows = [{
+            "id": "yt_new_search",
+            "name": "Neue YouTube-Suche starten …",
+            "is_action": "new_search",
+            "icon_name": "yt_search.png",
+            "cat_name": "YouTube · Suche",
+            "duration": "",
+            "plot": "Tastatur öffnen und nach Videos, Kanälen, Konzerten oder Live-Streams suchen.",
+            "logo": "",
+        }]
+        hist = yt_store.search_history()
+        for q in hist:
+            rows.append({
+                "id": "yt_hist_" + q,
+                "name": "Suche: %s" % q,
+                "is_action": "run_search",
+                "query": q,
+                "cat_name": "Suchverlauf",
+                "duration": "",
+                "plot": "Gespeicherte Suche „%s“ erneut aufrufen." % q,
+                "logo": "",
+            })
+        if hist:
+            rows.append({
+                "id": "yt_clear_hist",
+                "name": "Suchverlauf löschen",
+                "is_action": "clear_search_hist",
+                "cat_name": "Suchverlauf",
+                "duration": "",
+                "plot": "Alle gespeicherten Suchbegriffe von der Box löschen.",
+                "logo": "",
+            })
+        return rows
+
+    if cat_id == "my_channel":
+        rows = []
+        if logged:
+            try:
+                my_vids = load_browse_videos("FEmy_videos", label="Mein Kanal")
+                rows.extend(my_vids)
+            except Exception:
+                pass
             rows.extend([
                 {
-                    "id": "yt_acct_feed",
-                    "name": "Konto: Meine Abos (Feed)",
-                    "is_action": "acct_feed",
-                    "cat_name": "Konto · Angemeldet",
-                    "duration": "",
-                    "plot": "Die neuesten Videos deiner abonnierten Kanäle aus deinem Google-Konto.",
-                    "logo": "",
-                },
-                {
                     "id": "yt_acct_channels",
-                    "name": "Konto: Abonnierte Kanäle",
+                    "name": "Abonnierte Kanäle",
                     "is_action": "acct_channels",
-                    "cat_name": "Konto · Kanäle",
+                    "icon_name": "yt_subs.png",
+                    "cat_name": "Mein Kanal · Abos",
                     "duration": "",
                     "plot": "Alle Kanäle, die in deinem Google-Konto abonniert sind.",
                     "logo": "",
                 },
                 {
-                    "id": "yt_acct_wl",
-                    "name": "Konto: Später ansehen",
-                    "is_action": "open_browse",
-                    "browseId": "VLWL",
-                    "cat_name": "Konto · Später ansehen",
-                    "duration": "",
-                    "plot": "Deine gemerkten „Später ansehen“-Videos.",
-                    "logo": "",
-                },
-                {
-                    "id": "yt_acct_ll",
-                    "name": "Konto: Videos mit „Mag ich“",
-                    "is_action": "open_browse",
-                    "browseId": "VLLL",
-                    "cat_name": "Konto · Mag ich",
-                    "duration": "",
-                    "plot": "Videos, die du mit „Mag ich“ markiert hast.",
-                    "logo": "",
-                },
-                {
-                    "id": "yt_acct_lib",
-                    "name": "Konto: Meine Playlists",
-                    "is_action": "acct_library",
-                    "cat_name": "Konto · Playlists",
-                    "duration": "",
-                    "plot": "Alle Playlists in deiner YouTube-Mediathek.",
-                    "logo": "",
-                },
-            ])
-        rows.append({
-            "id": "yt_local_subs_all",
-            "name": "Am TV abonnierte Kanäle (%d)" % len(subs),
-            "is_action": "local_subs_all",
-            "cat_name": "Kanal-Abos (Direkt am TV)",
-            "duration": "",
-            "plot": "Neueste Videos aller direkt am TV gemerkten Kanäle (bei jedem Video INFO -> ROT drücken).",
-            "logo": "",
-        })
-        for s in subs:
-            rows.append({
-                "id": "yt_sub_ch_" + (s.get("channelId") or ""),
-                "name": "Kanal: %s" % (s.get("channel") or s.get("channelId") or ""),
-                "is_action": "open_channel",
-                "channelId": s.get("channelId") or "",
-                "channel": s.get("channel") or "",
-                "cat_name": "Abonnierter Kanal",
-                "duration": "",
-                "plot": "Neueste Videos von „%s“ laden." % (s.get("channel") or ""),
-                "logo": "",
-            })
-        if logged:
-            rows.extend([
-                {
                     "id": "yt_acct_oauth",
-                    "name": "Konto neu verknüpfen (TV-Code)",
+                    "name": "Konto wechseln / neu verknüpfen (TV-Code)",
                     "is_action": "acct_oauth",
-                    "cat_name": "YouTube Konto",
+                    "icon_name": "yt_channel.png",
+                    "cat_name": "YouTube Konto · Verbunden",
                     "duration": "Verbunden",
                     "plot": "Mit einem anderen Google-Konto über Handy-Code anmelden.",
                     "logo": "",
@@ -984,29 +1146,110 @@ def load_category(cat_id):
                     "logo": "",
                 },
             ])
-        return rows
-    if cat_id == "search":
-        rows = [{
-            "id": "yt_new_search",
-            "name": "Neue YouTube-Suche starten …",
-            "is_action": "new_search",
-            "cat_name": "YouTube · Suche",
-            "duration": "",
-            "plot": "Tastatur öffnen und nach Videos, Kanälen, Konzerten oder Live-Streams suchen.",
-            "logo": "",
-        }]
-        for q in yt_store.search_history():
+        else:
+            rows.append(_login_prompt_row("Melde dich per Handy-Code an, um deine eigenen Kanal-Videos, Abos & Playlists zu sehen."))
+        for s in subs:
             rows.append({
-                "id": "yt_hist_" + q,
-                "name": "Suche: %s" % q,
-                "is_action": "run_search",
-                "query": q,
-                "cat_name": "Suchverlauf",
+                "id": "yt_sub_ch_" + (s.get("channelId") or ""),
+                "name": "TV-Abo: %s" % (s.get("channel") or s.get("channelId") or ""),
+                "is_action": "open_channel",
+                "channelId": s.get("channelId") or "",
+                "channel": s.get("channel") or "",
+                "cat_name": "Am TV abonnierter Kanal",
                 "duration": "",
-                "plot": "Gespeicherte Suche „%s“ erneut aufrufen." % q,
+                "plot": "Neueste Videos von „%s“ laden." % (s.get("channel") or ""),
                 "logo": "",
             })
         return rows
+
+    if cat_id == "watch_later":
+        if logged:
+            try:
+                return load_browse_videos("VLWL", label="Später ansehen")
+            except Exception:
+                pass
+        return [_login_prompt_row("Für deine YouTube-„Später ansehen“-Liste bitte einmalig mit Handy-Code anmelden.")] + yt_store.favorites()
+
+    if cat_id == "liked":
+        loc_lk = yt_store.liked_videos()
+        rem_lk = []
+        if logged:
+            try:
+                rem_lk = load_browse_videos("VLLL", label="Positiv bewertet")
+            except Exception:
+                rem_lk = []
+        res = _dedup_videos(loc_lk, rem_lk)
+        if not res and not logged:
+            return [_login_prompt_row("Melde dich per Handy-Code an, um alle positiv bewerteten Videos aus deinem Konto zu laden.")]
+        return res
+
+    if cat_id == "disliked":
+        loc_dk = yt_store.disliked_videos()
+        if loc_dk:
+            return loc_dk
+        return [{
+            "id": "yt_dislike_info",
+            "name": "Noch keine am TV negativ bewerteten Videos",
+            "is_action": "noop_info",
+            "icon_name": "yt_disliked.png",
+            "cat_name": "Negativ bewertete Videos",
+            "duration": "",
+            "plot": "Tipp: Drücke auf einem beliebigen YouTube-Video die MENÜ-Taste -> „Negativ bewerten (👎)“, dann wird die Bewertung an YouTube gesendet und das Video erscheint hier.\n\n(Hinweis: Ältere am Handy/PC negativ bewertete Videos gibt YouTube seit der Dislike-Umstellung nicht mehr über die TV-Schnittstelle heraus.)",
+            "logo": "",
+        }]
+
+    if cat_id == "playlists":
+        rows = []
+        favs = yt_store.favorites()
+        if favs:
+            rows.append({
+                "id": "yt_pl_local_favs",
+                "name": "DMC Favoriten (%d)" % len(favs),
+                "is_action": "open_local_favs",
+                "icon_name": "yt_fav.png",
+                "cat_name": "Lokale Playlist",
+                "duration": "%d Videos" % len(favs),
+                "plot": "Deine auf der Box gespeicherten YouTube-Favoriten.",
+                "logo": favs[0].get("logo") or "",
+            })
+        if logged:
+            try:
+                rows.extend(load_account_library())
+            except Exception:
+                pass
+        else:
+            rows.insert(0, _login_prompt_row("Melde dich per Handy-Code an, um alle deine YouTube-Wiedergabelisten zu sehen."))
+        return rows
+
+    if cat_id == "explore":
+        topics = [
+            ("Aktuelle Live-Streams & News (Deutsch)", "nachrichten live deutsch", "EgJAAQ%3D%3D", "Aktuell laufende deutsche Nachrichten-, Event- & TV-Livestreams."),
+            ("Sport & Highlights (Bundesliga, CL, F1, Darts)", "sport highlights deutsch bundesliga champions league 2026", "", "Aktuelle Sport-Highlights und Zusammenfassungen auf Deutsch."),
+            ("Video-Podcasts & Talk (Deutsch)", "video podcast talk deutsch komplett", "", "Beliebte deutsche Video-Podcasts, Interviews und Talkrunden in voller Länge."),
+            ("Live-Konzerte & Festivals (Full-HD)", "live konzert komplett full hd", "", "Komplette Live-Konzerte, Festivals und Unplugged-Shows."),
+            ("Dokus & Reportagen (Komplett HD)", "doku deutsch komplett hd", "", "Ausführliche deutschsprachige Dokumentationen und Reportagen."),
+            ("Ganze Spielfilme (Deutsch & Kostenlos)", "ganzer film deutsch komplett hd", "", "Frei verfügbare komplette Spielfilme auf Deutsch."),
+            ("Comedy & Kabarett (Ganze Programme)", "kabarett comedy deutsch komplett", "", "Stand-up-Comedy, Satire und komplette Kabarett-Abende."),
+            ("Wissenschaft, Raumfahrt & Technik", "wissenschaft raumfahrt technik doku deutsch", "", "Wissen, Astronomie, Zukunftstechnik und Experimente."),
+            ("Live-Webcams Weltweit (24/7 Live)", "live webcam 24/7", "EgJAAQ%3D%3D", "Weltweite Live-Webcams aus Städten, Häfen, Bergen und Natur."),
+            ("Gaming & Let's Plays (Deutsch)", "gaming deutsch", "", "Aktuelle Gaming-Videos und Streams auf Deutsch."),
+        ]
+        out = []
+        for idx_t, (ttl, q_t, p_t, pl_t) in enumerate(topics):
+            out.append({
+                "id": "yt_topic_%d" % idx_t,
+                "name": ttl,
+                "is_action": "run_topic",
+                "icon_name": "yt_explore.png",
+                "query": q_t,
+                "params": p_t,
+                "cat_name": "Themen & Live",
+                "duration": "LIVE" if p_t else "1080p",
+                "plot": pl_t,
+                "logo": "",
+            })
+        return out
+
     cat = next((c for c in CATEGORIES if c["id"] == cat_id), None)
     if not cat:
         return []

@@ -31,6 +31,7 @@ from Screens.InfoBarGenerics import (
     InfoBarNotifications,
     InfoBarSubtitleSupport,
 )
+from Screens.ChoiceBox import ChoiceBox
 from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Screens.VirtualKeyBoard import VirtualKeyBoard
@@ -113,6 +114,7 @@ class YTList(MenuList):
                 is_header=bool(it.get("is_header")),
                 active=(i == self._active_idx),
                 focused=(self._focused and i == self._last_sel),
+                icon_name=it.get("icon_name", "") if isinstance(it, dict) else "",
             )
             for i, it in enumerate(self._raw)
         ]
@@ -290,7 +292,6 @@ class DMCYTPlayerScreen(
 
         def worker():
             try:
-                from .. import mc_store
                 max_h = int(mc_store.get_dmc_settings().get("yt_max_h") or 1080)
                 res = yt_api.resolve_stream(self.item, max_h=max_h)
                 err = None
@@ -347,7 +348,6 @@ class DMCYTPlayerScreen(
                 hls_u, err = "", str(e)
                 if not self._closing and self._stream_info.get("mode") in ("hls_mux", "hls") and not self.item.get("is_live"):
                     try:
-                        from .. import mc_store
                         max_h = int(mc_store.get_dmc_settings().get("yt_max_h") or 1080)
                         alt = yt_api.resolve_stream(self.item, max_h=max_h, skip_visionos=True)
                         if alt and alt.get("token"):
@@ -609,7 +609,13 @@ class DMCYTPlayerScreen(
         try:
             self.session.nav.stopService()
             if self.prev_service and not mc_store.is_in_standby():
-                self.session.nav.playService(self.prev_service)
+                ps = ""
+                try:
+                    ps = (self.prev_service.toString() or "").lower()
+                except Exception:
+                    ps = ""
+                if "http%3a" not in ps and "https%3a" not in ps and "http:" not in ps and "https:" not in ps:
+                    self.session.nav.playService(self.prev_service)
         except Exception:
             pass
         if self.on_close_cb:
@@ -910,7 +916,7 @@ class DMCYTMainScreen(Screen):
         self["dl_badge"] = Label("")
         self["clock"] = Label("")
 
-        self["cat_list"] = YTList(lo["c1_list_w"], yt_skin.sy(52), font_big=22, font_small=17)
+        self["cat_list"] = YTList(lo["c1_list_w"], yt_skin.sy(48), font_big=22, font_small=17)
         self["col2_title"] = Label("YouTube")
         self["video_list"] = YTList(lo["c2_list_w"], yt_skin.sy(52), font_big=22, font_small=17)
 
@@ -923,7 +929,7 @@ class DMCYTMainScreen(Screen):
         self["key_green"] = Label("Download")
         self["key_yellow"] = Label("Suche")
         self["key_blue"] = Label("Favorit")
-        self["hint"] = Label("OK = Abspielen   ·   INFO = Details & Ähnliche   ·   EXIT = Beenden")
+        self["hint"] = Label("OK = Start · MENÜ = Bewerten / Optionen · INFO = Details · EXIT")
 
         self["cat_list"].set_focused(True)
         self["video_list"].set_focused(False)
@@ -936,7 +942,7 @@ class DMCYTMainScreen(Screen):
         self._det_conn = connect_timer(self.det_timer, self._load_detail)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfobarEPGActions"],
+            ["OkCancelActions", "DirectionActions", "ColorActions", "ChannelSelectBaseActions", "InfobarActions", "InfobarEPGActions", "MenuActions"],
             {
                 "up": self.move_up,
                 "down": self.move_down,
@@ -954,6 +960,7 @@ class DMCYTMainScreen(Screen):
                 "blue": self.press_blue,
                 "info": self.open_info,
                 "showEventInfo": self.open_info,
+                "menu": self.open_video_menu,
             },
             -2,
         )
@@ -974,8 +981,9 @@ class DMCYTMainScreen(Screen):
                     break
         if self["cat_list"].instance is not None:
             self["cat_list"].moveToIndex(start_idx)
+        self._auto_focus_first = bool(want_cid)
         self._open_cat_row(start_idx)
-        if self._start_cat == "open_search_now":
+        if self._start_cat == "open_search_now" or (self._start_cat == "search" and not yt_store.search_history()):
             self.open_search()
 
     def _on_close(self):
@@ -995,17 +1003,17 @@ class DMCYTMainScreen(Screen):
 
     def _build_cats(self):
         rows = []
-        added_pers = False
+        fav_n = len(yt_store.favorites())
         for c in yt_api.CATEGORIES:
-            if c.get("group") == "pers" and not added_pers:
-                rows.append({"label": "── MEINS ──", "is_header": True})
-                added_pers = True
             lbl = c["name"]
-            if c["id"] == "fav":
-                lbl = "Favoriten (%d)" % len(yt_store.favorites())
-            elif c["id"] == "recent":
-                lbl = "Verlauf (%d)" % len(yt_store.recent_list())
-            rows.append({"label": lbl, "cid": c["id"], "cname": c["name"]})
+            if c["id"] == "fav" and fav_n > 0:
+                lbl = "Favoriten (%d)" % fav_n
+            rows.append({
+                "label": lbl,
+                "cid": c["id"],
+                "cname": c["name"],
+                "icon_name": c.get("icon") or "",
+            })
         self["cat_list"].set_items(rows, keep_index=max(0, min(self.active_cat_row, len(rows) - 1)))
 
     def _set_focus_col(self, col):
@@ -1103,6 +1111,10 @@ class DMCYTMainScreen(Screen):
                 self.entries = loaded
                 self["col2_title"].setText("%s (%d)" % (yt_store.u8(cname), len(loaded)))
                 self._refresh_rows(keep_idx=0)
+                if getattr(self, "_auto_focus_first", False):
+                    self._auto_focus_first = False
+                    if loaded:
+                        self._set_focus_col(1)
                 self._schedule_detail()
 
             run_ui(apply)
@@ -1118,11 +1130,12 @@ class DMCYTMainScreen(Screen):
         res_map = yt_store.all_resumes()
         rows = []
         for it in self.entries:
+            ic_nm = it.get("icon_name") or ""
             pref = ""
             if it.get("is_back"):
                 pref = "↩ "
             elif it.get("is_action"):
-                pref = "▸ "
+                pref = "" if ic_nm else "▸ "
             else:
                 k = yt_store.item_key(it)
                 if k in fav_keys:
@@ -1132,7 +1145,10 @@ class DMCYTMainScreen(Screen):
                     pref += "▶ %s · " % yt_store.u8(yt_store.fmt_sec(rsec))
                 elif it.get("duration"):
                     pref += "[%s] " % yt_store.u8(it["duration"])
-            rows.append({"label": yt_store.u8(pref) + yt_store.u8(it.get("name") or ""), "it": it})
+            r_obj = {"label": yt_store.u8(pref) + yt_store.u8(it.get("name") or ""), "it": it}
+            if ic_nm:
+                r_obj["icon_name"] = ic_nm
+            rows.append(r_obj)
         self["video_list"].set_items(rows, keep_index=max(0, keep_idx))
 
     def _schedule_detail(self):
@@ -1206,11 +1222,26 @@ class DMCYTMainScreen(Screen):
             self.press_back()
             return
         act = it.get("is_action")
+        if act == "noop_info":
+            return
         if act == "new_search":
             self.open_search()
             return
         if act == "run_search":
             self._run_search_query(it.get("query") or "")
+            return
+        if act == "run_topic":
+            qt = it.get("query") or "deutschland"
+            pt = it.get("params") or ""
+            lt = it.get("name") or "Themen"
+            self._push_and_load(lt, lambda q=qt, p=pt, l=lt: yt_api.search_youtube(q, params=p, cat_label=l))
+            return
+        if act == "clear_search_hist":
+            yt_store.clear_search_history()
+            self._open_cat_row(self.active_cat_row)
+            return
+        if act == "open_local_favs":
+            self._push_and_load("Favoriten", yt_store.favorites)
             return
         if act == "acct_feed":
             self._push_and_load("Meine Konto-Abos", yt_api.load_account_feed)
@@ -1242,7 +1273,7 @@ class DMCYTMainScreen(Screen):
         if act == "acct_logout":
             yt_store.clear_account()
             self.session.open(MessageBox, "YouTube-Konto wurde abgemeldet.", MessageBox.TYPE_INFO, timeout=2)
-            self._refresh_subs_cat()
+            self._open_cat_row(self.active_cat_row)
             return
         if it.get("videoId"):
             self._play_item(it)
@@ -1361,12 +1392,79 @@ class DMCYTMainScreen(Screen):
         )
 
     def _on_sub_changed(self):
-        if self.current_cat_id == "subs" and not self.nav_stack:
+        if self.current_cat_id in ("subs", "my_channel") and not self.nav_stack:
             self._open_cat_row(self.active_cat_row)
 
     def _refresh_subs_cat(self):
-        if self.current_cat_id == "subs":
+        if not self.nav_stack:
             self._open_cat_row(self.active_cat_row)
+
+    def open_video_menu(self):
+        cur = self["video_list"].current_raw()
+        it = cur.get("it") if cur else None
+        if not it or it.get("is_back") or it.get("is_action") or not it.get("videoId"):
+            if not yt_store.has_account():
+                self._open_account_oauth()
+            return
+        vid = it.get("videoId") or ""
+        cur_r = yt_store.get_video_rating(it)
+        is_fv = yt_store.is_fav(it)
+        cid = yt_store.u8(it.get("channelId") or "").strip()
+        cname = yt_store.u8(it.get("channel") or cid).strip()
+        opts = [
+            ("Positiv bewerten (👍)" if cur_r != "like" else "Positive Bewertung aufheben", "rate_like"),
+            ("Negativ bewerten (👎)" if cur_r != "dislike" else "Negative Bewertung aufheben", "rate_dislike"),
+            ("Zu „Später ansehen“ hinzufügen", "watch_later"),
+            ("Aus Favoriten entfernen" if is_fv else "Zu Favoriten hinzufügen (*)", "toggle_fav"),
+            ("Ähnliche Videos anzeigen", "related"),
+        ]
+        if cid:
+            opts.append(("Kanal öffnen: %s" % cname, "open_ch"))
+            opts.append(("Kanal-Abo beenden: %s" % cname if yt_store.is_subscribed(cid) else "Kanal am TV abonnieren: %s" % cname, "sub_ch"))
+        if not it.get("is_live"):
+            opts.append(("Als MP4 auf HDD herunterladen", "dl"))
+
+        def _picked(sel):
+            if not sel:
+                return
+            a = sel[1]
+            if a == "rate_like":
+                nr = "none" if cur_r == "like" else "like"
+                yt_store.set_video_rating(it, nr)
+                threading.Thread(target=yt_api.rate_video_remote, args=(vid, nr)).start()
+                if self.current_cat_id in ("liked", "disliked") and not self.nav_stack:
+                    self._open_cat_row(self.active_cat_row)
+                self.session.open(MessageBox, "Video positiv bewertet (👍)." if nr == "like" else "Bewertung entfernt.", MessageBox.TYPE_INFO, timeout=2)
+            elif a == "rate_dislike":
+                nr = "none" if cur_r == "dislike" else "dislike"
+                yt_store.set_video_rating(it, nr)
+                threading.Thread(target=yt_api.rate_video_remote, args=(vid, nr)).start()
+                if self.current_cat_id in ("liked", "disliked") and not self.nav_stack:
+                    self._open_cat_row(self.active_cat_row)
+                self.session.open(MessageBox, "Video negativ bewertet (👎)." if nr == "dislike" else "Bewertung entfernt.", MessageBox.TYPE_INFO, timeout=2)
+            elif a == "watch_later":
+                if yt_store.has_account():
+                    threading.Thread(target=yt_api.add_watch_later_remote, args=(vid,)).start()
+                    self.session.open(MessageBox, "Zu „Später ansehen“ hinzugefügt.", MessageBox.TYPE_INFO, timeout=2)
+                else:
+                    yt_store.toggle_fav(it)
+                    self._build_cats()
+                    self._refresh_rows()
+                    self.session.open(MessageBox, "In Favoriten gespeichert (für YouTube-„Später ansehen“ bitte Konto anmelden).", MessageBox.TYPE_INFO, timeout=3)
+            elif a == "toggle_fav":
+                self.press_blue()
+            elif a == "related":
+                self._open_related(it)
+            elif a == "open_ch" and cid:
+                self._push_and_load(cname, lambda c=cid, cn=cname: yt_api.load_channel_videos(c, cn))
+            elif a == "sub_ch" and cid:
+                on_s = yt_store.toggle_subscription(cid, cname)
+                self.session.open(MessageBox, ("Kanal abonniert:\n%s" % cname) if on_s else ("Abo entfernt:\n%s" % cname), MessageBox.TYPE_INFO, timeout=2)
+                self._on_sub_changed()
+            elif a == "dl":
+                self.press_download()
+
+        self.session.openWithCallback(_picked, ChoiceBox, title=yt_store.u8(it.get("name") or "YouTube Optionen"), list=opts)
 
     def _open_account_oauth(self):
         def _after_auth(ok=False):

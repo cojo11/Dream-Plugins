@@ -186,16 +186,24 @@ SUB_CATEGORIES = {
     "cat:tv": [
         ("sub:med", "Mediatheken", "cat:med", "Öffentlich-rechtliche Mediatheken: ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF & SRF."),
         ("sub:vod", "Filme & Comedy", "cat:vod", "Kostenlose Spielfilme bei Netzkino & ganze Comedy-Shows bei MySpass."),
+        ("sub:sport", "Sport", "cat:sport", "Alle kostenlosen Live-Sport-Sender mit EPG, Bundesliga-Radio, ARD Sportschau, ZDF sportstudio & Sport-Highlights."),
         ("sub:reg", "Regional / Doku", "cat:reg", "Dritte Programme & Doku: BR, WDR, NDR, SWR, MDR, HR, rbb, SR, DW & funk."),
-        ("sub:fast", "Gratis Live-TV (EPG)", "cat:fast", "Über 950 kostenlose Live-TV-Sender (Pluto TV, Samsung TV Plus, TCL Channel, Rakuten TV, LG Channels & Plex) mit Live-EPG."),
+        ("sub:fast", "Gratis Live-TV", "cat:fast", "Über 950 kostenlose Live-TV-Sender (Pluto TV, Samsung TV Plus, TCL Channel, Rakuten TV, LG Channels & Plex) mit Live-EPG."),
+        ("sub:cams", "Live-Cams & Welt", "cat:cams", "24/7 Live-Webcams weltweit: Häfen, Alpen, Flughäfen, ISS/Weltall, Strände, Tiere & Weltstädte."),
         ("sub:iptv", "IPTV (Linea)", "cat:iptv", "Eigene M3U-Listen & Xtream-Server für Live-TV, Filme (VOD), Serien, Aufnahmen & EPG-Timer."),
+    ],
+    "cat:musik": [
+        ("sub:rde", "Radio.de", "cat:aud_rde", "Radio.de komplett: Suche, Top 100, Podcasts, Live-Bundesliga, Regionen, Musikrichtungen & A–Z."),
+        ("sub:podcasts", "Podcasts & Hörbücher", "cat:podcasts", "Top-50 Podcasts Deutschland, True Crime, Comedy, Wissen, freie RSS-Podcast-Suche sowie werbefreie Hörbücher & Hörspiele."),
+        ("sub:ard_aud", "ARD Audiothek", "cat:aud_ard", "Kostenlose Hörspiele, Krimis, Wissens-Podcasts & Doku-Reihen der ARD."),
+        ("sub:webradio", "Webradio & Genres", "cat:aud_web", "Webradio-Suche, Deutschland-Charts & Musik-Genres."),
     ],
     "cat:social": [
         ("sub:yt", "YouTube (1080p)", "cat:yt", "YouTube in bis zu 1080p Full-HD inkl. Suche, Konto-Abos per Handy-Code, Playlists & MP4-Download."),
         ("sub:twitch", "Twitch (Live)", "cat:twitch", "Twitch 1080p60 Live-Streams: Suche, Top Deutsch, Top Weltweit & Top-25-Spiele."),
     ],
     "cat:plugins": [
-        ("sub:movies", "Movieplayer (Festplatte)", "open_movies", "Eigene Aufnahmen & Filme von /media/hdd/movie/ abspielen, Cover & Beschreibung laden, Löschen & Papierkorb leeren."),
+        ("sub:movies", "Movieplayer", "open_movies", "Eigene Aufnahmen & Filme von /media/hdd/movie/ abspielen, Cover & Beschreibung laden, Löschen & Papierkorb leeren."),
         ("sub:mp", "MediaPortal", "mp_entry", "Startet ein auf der Dreambox installiertes MediaPortal direkt aus DMC heraus."),
     ],
 }
@@ -207,8 +215,11 @@ _CAT_NAMES = {
     "cat:plugins": "Plugins",
     "cat:med": "Mediatheken",
     "cat:vod": "Filme & Comedy",
+    "cat:sport": "Sport",
     "cat:reg": "Regional / Doku",
     "cat:fast": "Gratis Live-TV (EPG)",
+    "cat:cams": "Live-Cams & Welt",
+    "cat:podcasts": "Podcasts & Hörbücher",
     "cat:aud": "Radio & Audiothek",
     "cat:yt": "YouTube",
     "cat:twitch": "Twitch",
@@ -232,6 +243,45 @@ def _load_mp_bridge():
 
 def get_categories():
     return [dict(c) for c in CATEGORIES]
+
+
+def get_sidebar_boxes(hidden_ids=None):
+    hid = set(hidden_ids or [])
+    boxes = []
+    for box_id, box_name in (
+        ("cat:tv", "TV"),
+        ("cat:musik", "Musik"),
+        ("cat:social", "Social Media"),
+        ("cat:plugins", "Plugins"),
+    ):
+        if box_id in hid:
+            continue
+        subs = []
+        for sid, sname, target, _plot in SUB_CATEGORIES.get(box_id, []):
+            if sid in hid or target in hid:
+                continue
+            pid = "cat:movies" if target == "open_movies" else ("cat:mp" if target == "mp_entry" else target)
+            if pid in hid:
+                continue
+            subs.append({"sid": sid, "name": sname, "pid": pid})
+        if subs:
+            boxes.append({"id": box_id, "name": box_name, "subs": subs})
+
+    meins_subs = []
+    if "fav" not in hid:
+        meins_subs.append({"sid": "fav", "name": "Favoriten", "pid": "fav"})
+    if "recent" not in hid:
+        meins_subs.append({"sid": "recent", "name": "Zuletzt gesehen", "pid": "recent"})
+    if meins_subs:
+        boxes.append({"id": "cat:meins", "name": "Meins", "subs": meins_subs})
+
+    if not boxes:
+        boxes.append({
+            "id": "cat:tv",
+            "name": "TV",
+            "subs": [{"sid": "sub:med", "name": "Mediatheken", "pid": "cat:med"}],
+        })
+    return boxes
 
 
 def get_filterable_entries():
@@ -332,41 +382,49 @@ def load_youtube_menu():
     from .yt import yt_store
     logged = yt_store.has_account()
     sub_cnt = len(yt_store.subscriptions())
-    acct_txt = "Konto verbunden" if logged else "Nicht verbunden (per Handy-Code anmelden)"
+    fav_cnt = len(yt_store.favorites())
+    rec_cnt = len(yt_store.recent_list())
+    acct_txt = "Konto verbunden" if logged else "Nicht verbunden (einfache Handy-Anmeldung per TV-Code)"
     return [
-        _menu_entry("yt", "YouTube öffnen (1080p · Suche · Abos)", "yt_action", "open_all",
-                    plot="Öffnet den kompletten YouTube-Bereich in DMC (1080p H.264/AAC, Live-TV, Suche, Favoriten & MP4-Download auf HDD).",
-                    cat_name="YouTube · Übersicht"),
-        _menu_entry("yt", "YouTube Suche starten …", "yt_action", "open_search_now",
-                    plot="Öffnet sofort die YouTube-Tastatursuche nach Videos, Kanälen, Konzerten & Live-Streams.",
-                    cat_name="YouTube · Suche"),
-        _menu_entry("yt", "Meine Abos & Konto (%s · %d Kanal-Abos)" % (acct_txt, sub_cnt), "yt_action", "subs",
-                    plot="Deine Google-Konto-Abos (einfache Handy-Anmeldung per google.com/device ohne PC), Playlists & direkt am TV abonnierte Kanäle.",
-                    cat_name="YouTube · Abos"),
-        _menu_entry("yt", "Dokus & Reportagen", "yt_action", "cat:doku",
-                    plot="Dokumentationen und Reportagen in Deutsch (1080p/HD).",
-                    cat_name="YouTube · Dokus"),
-        _menu_entry("yt", "Ganze Filme (Deutsch)", "yt_action", "cat:film",
-                    plot="Spielfilme in voller Länge auf YouTube.",
-                    cat_name="YouTube · Filme"),
-        _menu_entry("yt", "Musik & Konzerte", "yt_action", "cat:musik",
-                    plot="Live-Konzerte und Musikvideos.",
-                    cat_name="YouTube · Musik"),
-        _menu_entry("yt", "Sport & Highlights", "yt_action", "cat:sport",
-                    plot="Sport-Highlights und Zusammenfassungen.",
-                    cat_name="YouTube · Sport"),
-        _menu_entry("yt", "Nachrichten & Live-TV", "yt_action", "cat:live",
-                    plot="Aktuelle YouTube Live-Streams & Nachrichten.",
-                    cat_name="YouTube · Live-TV"),
-        _menu_entry("yt", "Comedy & Kabarett", "yt_action", "cat:comedy",
-                    plot="Comedy-Programme und Kabarett.",
-                    cat_name="YouTube · Comedy"),
-        _menu_entry("yt", "YouTube Favoriten", "yt_action", "fav",
-                    plot="Deine gespeicherten YouTube-Favoriten.",
-                    cat_name="YouTube · Favoriten"),
-        _menu_entry("yt", "YouTube Verlauf", "yt_action", "recent",
-                    plot="Zuletzt gesehene YouTube-Videos mit Fortsetzen-Funktion.",
-                    cat_name="YouTube · Verlauf"),
+        _menu_entry("yt", "Meine Abonnements", "yt_action", "subs",
+                    plot="Neueste Videos deiner abonnierten Kanäle (%s · %d lokale TV-Abos)." % (acct_txt, sub_cnt),
+                    cat_name="YouTube · Abonnements", icon_name="yt_subs.png"),
+        _menu_entry("yt", "Empfehlungen", "yt_action", "home",
+                    plot="Persönliche YouTube-Startseite & Video-Empfehlungen (%s)." % acct_txt,
+                    cat_name="YouTube · Empfehlungen", icon_name="yt_home.png"),
+        _menu_entry("yt", "Ähnliche Videos", "yt_action", "related",
+                    plot="Passende & ähnliche Videos zu deinem zuletzt angesehenen YouTube-Video.",
+                    cat_name="YouTube · Ähnliche Videos", icon_name="yt_related.png"),
+        _menu_entry("yt", "Angesagt", "yt_action", "trending",
+                    plot="Aktuell angesagte & meistgesehene YouTube-Videos in Deutschland.",
+                    cat_name="YouTube · Angesagt", icon_name="yt_trending.png"),
+        _menu_entry("yt", "Suchen", "yt_action", "search",
+                    plot="YouTube nach Videos, Kanälen, Konzerten & Live-Streams durchsuchen (inkl. Suchverlauf).",
+                    cat_name="YouTube · Suche", icon_name="yt_search.png"),
+        _menu_entry("yt", "Mein Kanal", "yt_action", "my_channel",
+                    plot="Eigene Kanal-Videos, abonnierte Kanäle & Google-Konto per Handy-Code verbinden oder abmelden (%s)." % acct_txt,
+                    cat_name="YouTube · Mein Kanal", icon_name="yt_channel.png"),
+        _menu_entry("yt", "Später ansehen", "yt_action", "watch_later",
+                    plot="Deine gemerkten „Später ansehen“-Videos aus deinem YouTube-Konto.",
+                    cat_name="YouTube · Später ansehen", icon_name="yt_watchlater.png"),
+        _menu_entry("yt", "Positiv bewertete Videos", "yt_action", "liked",
+                    plot="Alle Videos, die du mit „Mag ich“ (👍) positiv bewertet hast.",
+                    cat_name="YouTube · Positiv bewertet", icon_name="yt_liked.png"),
+        _menu_entry("yt", "Negativ bewertete Videos", "yt_action", "disliked",
+                    plot="Am TV mit 👎 negativ bewertete Videos (Bewertung im Video über INFO / MENÜ).",
+                    cat_name="YouTube · Negativ bewertet", icon_name="yt_disliked.png"),
+        _menu_entry("yt", "Verlauf", "yt_action", "recent",
+                    plot="Zuletzt gesehene YouTube-Videos aus Konto & Box (%d lokal gespeichert) inkl. Weiterschauen." % rec_cnt,
+                    cat_name="YouTube · Verlauf", icon_name="yt_history.png"),
+        _menu_entry("yt", "Wiedergabelisten", "yt_action", "playlists",
+                    plot="Alle gespeicherten Playlists aus deiner YouTube-Mediathek.",
+                    cat_name="YouTube · Wiedergabelisten", icon_name="yt_playlists.png"),
+        _menu_entry("yt", "Favoriten (%d)" % fav_cnt if fav_cnt else "Favoriten", "yt_action", "fav",
+                    plot="Deine in DMC gespeicherten YouTube-Favoriten (auch unter Meins → Favoriten sichtbar).",
+                    cat_name="YouTube · Favoriten", icon_name="yt_fav.png"),
+        _menu_entry("yt", "Themen & Live", "yt_action", "explore",
+                    plot="Fertige 1080p-Rubriken: Aktuelle Live-Streams, Sport-Highlights, Video-Podcasts, Live-Konzerte, Dokus & Ganze Filme.",
+                    cat_name="YouTube · Themen & Live", icon_name="yt_explore.png"),
     ]
 
 
@@ -392,6 +450,18 @@ def load_category(cat_id):
     grp = cat_id.split(":", 1)[1] if ":" in cat_id else cat_id
     if grp == "aud":
         return fast_portale.load_radio_menu()
+    if grp == "aud_rde":
+        return fast_portale.load_radiode_root()
+    if grp == "podcasts":
+        return fast_portale.load_podcasts_menu()
+    if grp == "aud_ard":
+        return fast_portale.load_ard_audiothek_shows()
+    if grp == "aud_web":
+        return fast_portale.load_webradio_menu()
+    if grp == "sport":
+        return fast_portale.load_sport_menu()
+    if grp == "cams":
+        return fast_portale.load_live_cams_menu()
     if grp == "fast":
         return fast_portale.load_fast_tv_menu()
     if grp == "twitch":
@@ -420,12 +490,12 @@ def load_category(cat_id):
     return out
 
 
-def _menu_entry(portal, name, folder_kind, folder_arg=None, plot="", cat_name="", logo=""):
+def _menu_entry(portal, name, folder_kind, folder_arg=None, plot="", cat_name="", logo="", icon_name=""):
     if isinstance(folder_arg, dict):
         arg_id = json.dumps(folder_arg, sort_keys=True)
     else:
         arg_id = mc_store.to_unicode(folder_arg or "")
-    return {
+    d = {
         "portal": portal,
         "id": "menu_%s_%s_%s" % (portal, folder_kind, arg_id),
         "name": name,
@@ -442,6 +512,9 @@ def _menu_entry(portal, name, folder_kind, folder_arg=None, plot="", cat_name=""
         "is_live": False,
         "is_audio": False,
     }
+    if icon_name:
+        d["icon_name"] = icon_name
+    return d
 
 
 def _last_7_days():
@@ -1759,12 +1832,206 @@ def search_radio_de(query):
     return _radio_rows_to_items(rows)
 
 
+# ================================================================ Gebündelte Favoriten & Verlauf (Meins: IPTV + Portale + YouTube)
+def _unique_iptv_servers():
+    try:
+        from .iptv import speicher as iptv_speicher
+        out = []
+        seen = set()
+        for srv in (iptv_speicher.servers_all() or []):
+            if not isinstance(srv, dict):
+                continue
+            sid = iptv_speicher.server_id(srv)
+            if sid and sid not in seen:
+                seen.add(sid)
+                out.append(srv)
+        return out
+    except Exception:
+        return []
+
+
+def combined_favorites_count():
+    total = len(mc_store.favorites())
+    try:
+        from .iptv import speicher as iptv_speicher
+        for srv in _unique_iptv_servers():
+            total += len(iptv_speicher.favorites(srv))
+    except Exception:
+        pass
+    try:
+        from .yt import yt_store
+        total += len(yt_store.favorites())
+    except Exception:
+        pass
+    return total
+
+
+def combined_recent_count():
+    total = len(mc_store.recent_list())
+    try:
+        from .iptv import speicher as iptv_speicher
+        for srv in _unique_iptv_servers():
+            total += len(iptv_speicher.recent_list(srv))
+    except Exception:
+        pass
+    try:
+        from .yt import yt_store
+        total += len(yt_store.recent_list())
+    except Exception:
+        pass
+    return total
+
+
+def _build_combined_personal_list(is_fav_mode=True):
+    sec_series = []
+    sec_vod = []
+    sec_live = []
+
+    # 1) IPTV Serien, Filme (VOD) & Live-TV über alle konfigurierten IPTV-Server
+    try:
+        from .iptv import speicher as iptv_speicher
+        from .iptv import iptv_api
+        srvs = _unique_iptv_servers()
+        multi_srv = len(srvs) > 1
+        has_live = False
+        for srv in srvs:
+            srv_nm = mc_store.to_unicode(srv.get("name") or "IPTV").strip()
+            src_rows = iptv_speicher.favorites(srv) if is_fav_mode else iptv_speicher.recent_list(srv)
+            for ch in (src_rows or []):
+                if not isinstance(ch, dict):
+                    continue
+                nm = mc_store.to_unicode(ch.get("name") or "").strip() or "Eintrag"
+                cat_raw = mc_store.to_unicode(ch.get("cat_name") or "").strip()
+                src_tag = ("%s · %s" % (srv_nm, cat_raw)) if (multi_srv and cat_raw) else (cat_raw or srv_nm)
+                ctype = ch.get("type") or ("series" if (ch.get("series_id") and not ch.get("url")) else ("vod" if ch.get("movie_id") else "live"))
+
+                if ctype == "series" and ch.get("series_id") and not ch.get("url"):
+                    sec_series.append({
+                        "portal": "iptv",
+                        "mc_kind": "iptv_series",
+                        "id": "iptv_ser_%s" % ch.get("series_id"),
+                        "is_folder": True,
+                        "folder_kind": "iptv_series",
+                        "name": nm,
+                        "logo": ch.get("logo") or "",
+                        "cat_name": "IPTV Serie · %s" % src_tag if src_tag else "IPTV Serie",
+                        "duration": "Serie",
+                        "year": ch.get("year") or "",
+                        "rating": ch.get("rating") or "",
+                        "plot": ch.get("plot") or "OK = Staffeln & Folgen öffnen   ·   BLAU = Favorit umschalten",
+                        "iptv_srv": srv,
+                        "iptv_ch": ch,
+                    })
+                elif ctype in ("vod", "series") or ch.get("movie_id") or ch.get("ep_id"):
+                    lbl_kind = "IPTV Folge" if (ctype == "series" or ch.get("ep_id")) else "IPTV Film"
+                    sec_vod.append({
+                        "portal": "iptv",
+                        "mc_kind": "iptv_vod",
+                        "id": "iptv_vod_%s" % (ch.get("movie_id") or ch.get("ep_id") or nm),
+                        "name": nm,
+                        "url": ch.get("url") or "",
+                        "logo": ch.get("logo") or "",
+                        "cat_name": "%s · %s" % (lbl_kind, src_tag) if src_tag else lbl_kind,
+                        "duration": ch.get("duration") or ("Folge" if lbl_kind == "IPTV Folge" else "Film"),
+                        "year": ch.get("year") or "",
+                        "rating": ch.get("rating") or "",
+                        "plot": ch.get("plot") or "",
+                        "is_live": False,
+                        "iptv_srv": srv,
+                        "iptv_ch": ch,
+                    })
+                elif ch.get("url"):
+                    has_live = True
+                    ts_s, now_ttl = "", ""
+                    try:
+                        ts_s, now_ttl = iptv_api.EPG.peek_now(ch)
+                    except Exception:
+                        pass
+                    plot_txt = ("Jetzt (%s): %s\n%s" % (ts_s, now_ttl, src_tag)).strip() if (now_ttl and ts_s) else (now_ttl or src_tag)
+                    sec_live.append({
+                        "portal": "iptv",
+                        "mc_kind": "iptv_live",
+                        "id": "iptv_live_%s" % (ch.get("stream_id") or nm),
+                        "name": nm,
+                        "ch_name": nm,
+                        "epg_now": now_ttl or "",
+                        "url": ch.get("url") or "",
+                        "logo": ch.get("logo") or "",
+                        "cat_name": "IPTV Live · %s" % src_tag if src_tag else "IPTV Live",
+                        "duration": "LIVE",
+                        "plot": plot_txt,
+                        "is_live": True,
+                        "iptv_srv": srv,
+                        "iptv_ch": ch,
+                    })
+        if has_live:
+            try:
+                iptv_api.EPG.ensure_loaded()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+    # 2) DMC Portale (Mediatheken, Netzkino, MySpass, Gratis Live-TV, Radio.de, Audiothek)
+    mc_rows = mc_store.favorites() if is_fav_mode else mc_store.recent_list()
+    for it in (mc_rows or []):
+        if not isinstance(it, dict):
+            continue
+        row = dict(it)
+        if row.get("is_folder"):
+            sec_series.append(row)
+        elif row.get("is_live"):
+            sec_live.append(row)
+        else:
+            sec_vod.append(row)
+
+    # 3) YouTube Favoriten / Verlauf
+    try:
+        from .yt import yt_store
+        yt_rows = yt_store.favorites() if is_fav_mode else yt_store.recent_list()
+        for v in (yt_rows or []):
+            if not isinstance(v, dict) or not v.get("videoId"):
+                continue
+            ch_lbl = mc_store.to_unicode(v.get("channel") or "").strip()
+            is_lv = bool(v.get("is_live"))
+            y_it = {
+                "portal": "yt",
+                "mc_kind": "yt_video",
+                "id": "yt:%s" % v.get("videoId"),
+                "name": v.get("name") or "YouTube Video",
+                "logo": v.get("logo") or "",
+                "cat_name": ("YouTube · %s" % ch_lbl) if ch_lbl else "YouTube",
+                "duration": "LIVE" if is_lv else (v.get("duration") or "YouTube"),
+                "plot": v.get("plot") or ch_lbl or "YouTube Video",
+                "is_live": is_lv,
+                "yt_raw": v,
+            }
+            if is_lv:
+                sec_live.append(y_it)
+            else:
+                sec_vod.append(y_it)
+    except Exception:
+        pass
+
+    out = []
+    if sec_series:
+        out.append({"name": "── SERIEN & SENDUNGEN (%d) ──" % len(sec_series), "is_header": True})
+        out.extend(sec_series)
+    if sec_vod:
+        out.append({"name": "── FILME & VIDEOS (%d) ──" % len(sec_vod), "is_header": True})
+        out.extend(sec_vod)
+    if sec_live:
+        out.append({"name": "── LIVE-TV & RADIO (%d) ──" % len(sec_live), "is_header": True})
+        out.extend(sec_live)
+    return out
+
+
 # ================================================================ Portal Loader & Ordner-Dispatcher
 def load_portal(portal_id):
     if portal_id == "fav":
-        return mc_store.favorites()
+        return _build_combined_personal_list(is_fav_mode=True)
     if portal_id == "recent":
-        return mc_store.recent_list()
+        return _build_combined_personal_list(is_fav_mode=False)
     if portal_id.startswith("cat:"):
         return load_category(portal_id)
     if portal_id in ("ard_home", "arte_home") or portal_id.startswith("mvw:"):
@@ -1863,8 +2130,28 @@ def load_folder(item):
         return fast_portale.load_radiobrowser_by_tag(arg)
     if fk == "ard_aud":
         return fast_portale.load_ard_audiothek_shows()
+    if fk == "ard_aud_cats":
+        return fast_portale.load_ard_audiothek_categories()
+    if fk == "ard_aud_cat" and arg:
+        return fast_portale.load_ard_audiothek_category(arg)
     if fk == "ard_aud_show" and arg:
         return fast_portale.load_ard_audiothek_episodes(arg)
+    if fk == "itunes_top":
+        return fast_portale.load_itunes_top_podcasts(arg)
+    if fk == "itunes_pod_eps" and arg:
+        return fast_portale.load_podcast_rss_episodes(arg)
+    if fk == "sport_fast_live":
+        return fast_portale.load_fast_sport_channels()
+    if fk == "sport_mvw" and isinstance(arg, dict):
+        ch_f = arg.get("ch") or ""
+        q_f = arg.get("q") or "Sport"
+        if ch_f == "ORF":
+            return load_mvw_channel("ORF", query=q_f, size=50) + load_mvw_channel("SRF", query=q_f, size=50)
+        if ch_f:
+            return load_mvw_channel(ch_f, query=q_f, size=80)
+        return search_mediathekview(q_f, size=80)
+    if fk == "yt_inline_query" and arg:
+        return fast_portale.load_yt_inline_query(arg)
     if fk == "ms_sec" and arg is not None:
         return load_myspass_section(arg)
     if fk == "ms_az_letters":
@@ -1893,6 +2180,12 @@ def search_portal(folder_arg, query):
         return fast_portale.search_radiode(query)
     if folder_arg == "radio_de_pod":
         return fast_portale.search_radiode_podcasts(query)
+    if folder_arg == "itunes_pod":
+        return fast_portale.search_itunes_podcasts(query)
+    if folder_arg == "sport_mvw":
+        return search_mediathekview(query, size=80)
+    if folder_arg == "yt_live_cam":
+        return fast_portale.search_yt_live_cams(query)
     if folder_arg == "twitch":
         return fast_portale.search_twitch(query)
     if folder_arg == "myspass":

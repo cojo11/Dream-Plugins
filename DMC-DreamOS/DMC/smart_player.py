@@ -380,12 +380,14 @@ def probe_media(url, is_live=False, is_audio=False, hint=""):
         "is_fmp4": False,
         "is_localhost": False,
         "has_ap": False,
+        "oversized_mp4": False,
     }
 
     caps = get_caps()
     need_peek = (
         res["kind"] in ("unknown", "hls")
         or is_live
+        or (caps["is_dreamos"] and res["kind"] == "vod_container" and not is_audio)
         or (caps["is_amlogic"] and caps["is_open"] and not res["is_hevc"])
     )
     if need_peek:
@@ -397,9 +399,18 @@ def probe_media(url, is_live=False, is_audio=False, hint=""):
                 "Connection": "close",
             })
             ctx = _ssl_ctx()
-            resp = urlopen(req, timeout=0.42, context=ctx) if ctx is not None else urlopen(req, timeout=0.42)
+            resp = urlopen(req, timeout=0.65, context=ctx) if ctx is not None else urlopen(req, timeout=0.65)
             final_u = _u8(getattr(resp, "geturl", lambda: u)() or u).lower().split("?")[0]
             ct = _u8(resp.headers.get("Content-Type") or "").lower()
+            cr = _u8(resp.headers.get("Content-Range") or "")
+            cl = _u8(resp.headers.get("Content-Length") or "")
+            total_sz = 0
+            if "/" in cr:
+                ts_part = cr.split("/")[-1].strip()
+                if ts_part.isdigit():
+                    total_sz = int(ts_part)
+            elif cl.strip().isdigit():
+                total_sz = int(cl.strip())
             icy = resp.headers.get("icy-name") or resp.headers.get("icy-br")
             head = resp.read(8192) or b""
             shead = head.lstrip()
@@ -426,6 +437,21 @@ def probe_media(url, is_live=False, is_audio=False, hint=""):
                 res["kind"] = "vod_container"
                 if any(t in head for t in (b"V_MPEGH/ISO/HEVC", b"hvc1", b"hev1", b"hvcC")) or _has_hevc_annexb(head):
                     res["is_hevc"] = True
+                is_mp4_box = (len(head) >= 8 and head[4:8] in (b"ftyp", b"moov", b"mdat")) or "mp4" in ct or final_u.endswith((".mp4", ".m4v", ".mov"))
+                if is_mp4_box:
+                    moov_sz = 0
+                    try:
+                        if len(head) >= 8 and head[4:8] == b"moov":
+                            moov_sz = struct.unpack(">I", head[0:4])[0]
+                        elif len(head) >= 16 and head[4:8] == b"ftyp":
+                            ftyp_sz = struct.unpack(">I", head[0:4])[0]
+                            if 8 <= ftyp_sz <= len(head) - 8 and head[ftyp_sz + 4:ftyp_sz + 8] == b"moov":
+                                moov_sz = struct.unpack(">I", head[ftyp_sz:ftyp_sz + 4])[0]
+                    except Exception:
+                        moov_sz = 0
+                    # DreamOS GStreamer 1.6 qtdemux bricht bei >2 GB MP4 oder >15 MB moov-Header mit Stream-Error (9) ab
+                    if total_sz >= 2000000000 or moov_sz >= 15000000:
+                        res["oversized_mp4"] = True
         except Exception:
             pass
         finally:
@@ -501,11 +527,16 @@ def build_engine_chain(url, is_live=False, is_audio=False, name="", hint="", pre
     else:
         if caps["is_open"]:
             if caps["is_amlogic"] and is_hevc:
-                modes = ["5001", "4097", "5002"]
+                modes = ["5001", "4097", "5002"] if is_loc_proxy else ["5001", "4097", "5002", "1_ff"]
             else:
-                modes = ["5002", "5001", "4097"]
+                modes = ["5002", "5001", "4097"] if is_loc_proxy else ["5002", "5001", "4097", "1_ff"]
         else:
-            modes = ["8193", "4097"] if is_fmp4 else ["4097", "8193"]
+            if not is_loc_proxy and info.get("oversized_mp4"):
+                modes = ["1_ff", "4097", "8193"]
+            elif is_loc_proxy:
+                modes = ["8193", "4097"] if is_fmp4 else ["4097", "8193"]
+            else:
+                modes = ["8193", "4097", "1_ff"] if is_fmp4 else ["4097", "8193", "1_ff"]
 
     valid = []
     for m in modes:

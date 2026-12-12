@@ -512,6 +512,9 @@ class LineaPlayerScreen(
         self._last_vod_pos = 0
         self._last_vod_len = 0
         self._pos_tick_cnt = 0
+        self._ff_vod_mode = False
+        self._ff_base_sec = 0
+        self._ff_started_ts = 0.0
         self._player_logo_url = ""
         self._cur_eng_tag = ""
         self.prev_service = self.session.nav.getCurrentlyPlayingServiceReference()
@@ -658,13 +661,23 @@ class LineaPlayerScreen(
         self._last_vod_pos = 0
         self._last_vod_len = 0
         self._pos_tick_cnt = 0
+        self._ff_vod_mode = False
+        self._ff_base_sec = 0
+        self._ff_started_ts = 0.0
         self.seen_timer.stop()
         if ch.get("type") in ("vod", "series", "local"):
             self.seen_timer.start(15000, True)
 
+        # 1-Connection-Schutz: Laufenden Enigma2-Stream & alle Puffer-Verbindungen hart beenden,
+        # BEVOR eine neue Anfrage an den IPTV-Server aufgebaut wird!
+        try:
+            self.session.nav.stopService()
+        except Exception:
+            pass
         if self.slot_id:
             puffer.stop_slot(self.slot_id)
             self.slot_id = None
+        puffer.stop_all()
 
         raw_url = ch.get("url") or ""
         is_local = (ch.get("type") == "local" or raw_url.startswith("/"))
@@ -690,8 +703,18 @@ class LineaPlayerScreen(
             ext_lbl = os.path.splitext(raw_url)[1].lstrip(".").upper() or "FILE"
             eng_tag = "%s · %s" % (ext_lbl, cand["label"])
         elif not is_live:
-            # VOD/Serien ueber HTTP-Range-faehigen RAM-Ringpuffer abspielen (206 Partial Content + Reconnect)
-            play_url, self.slot_id, _is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=False, use_ffmpeg=False)
+            if cand.get("force_ffmpeg"):
+                self._ff_vod_mode = True
+                self._ff_base_sec = max(0, int(self._pending_resume_sec or 0))
+                self._pending_resume_sec = 0
+                self._ff_started_ts = time.time()
+                self._last_vod_pos = self._ff_base_sec
+                play_url, self.slot_id, _is_ts = puffer.registrieren(
+                    raw_url, max(4, self.buffer_mb), is_live=False, use_ffmpeg=True, force_ffmpeg=True, start_sec=self._ff_base_sec
+                )
+            else:
+                # VOD/Serien ueber HTTP-Range-faehigen RAM-Ringpuffer abspielen (206 Partial Content + Reconnect)
+                play_url, self.slot_id, _is_ts = puffer.registrieren(raw_url, self.buffer_mb, is_live=False, use_ffmpeg=False)
             eng_tag = cand["label"]
         else:
             play_url, self.slot_id, _is_ts = puffer.registrieren(
@@ -718,7 +741,7 @@ class LineaPlayerScreen(
         except Exception as e:
             self["epg_now_title"].setText(i18n.T("stream_err") + " (%s)" % e)
 
-        if not keep_smart and ch.get("type", "live") == "live":
+        if not keep_smart and not is_local and ch.get("type", "live") in ("live", "vod", "series"):
             speicher.remember_recent(self.srv, ch)
 
     def switch_player_manual(self):
@@ -1076,15 +1099,18 @@ class LineaPlayerScreen(
                 return
             pos_s = self._last_vod_pos
             len_s = self._last_vod_len
-            service = self.session.nav.getCurrentService()
-            sk = service and service.seek()
-            if sk:
-                rp = sk.getPlayPosition()
-                rl = sk.getLength()
-                if rp and rp[0] == 0:
-                    pos_s = int(rp[1] // 90000)
-                if rl and rl[0] == 0:
-                    len_s = int(rl[1] // 90000)
+            if getattr(self, "_ff_vod_mode", False):
+                pos_s = int(self._ff_base_sec + max(0.0, time.time() - self._ff_started_ts))
+            else:
+                service = self.session.nav.getCurrentService()
+                sk = service and service.seek()
+                if sk:
+                    rp = sk.getPlayPosition()
+                    rl = sk.getLength()
+                    if rp and rp[0] == 0:
+                        pos_s = int(rp[1] // 90000)
+                    if rl and rl[0] == 0:
+                        len_s = int(rl[1] // 90000)
             if pos_s > 0:
                 self._last_vod_pos = pos_s
             if len_s > 0:
@@ -1373,6 +1399,12 @@ class LineaPlayerScreen(
         if ch.get("type", "live") == "live":
             self.show_osd()
             return
+        if getattr(self, "_ff_vod_mode", False):
+            cur_p = int(self._ff_base_sec + max(0.0, time.time() - self._ff_started_ts))
+            self.resume_sec = max(0, cur_p + int(sec))
+            self._last_switch_ts = time.time()
+            self._start_current(keep_smart=True)
+            return
         try:
             service = self.session.nav.getCurrentService()
             sk = service and service.seek()
@@ -1466,10 +1498,18 @@ class LineaPlayerScreen(
         if self.slot_id:
             puffer.stop_slot(self.slot_id)
             self.slot_id = None
+        puffer.stop_all()
         try:
             self.session.nav.stopService()
             if self.prev_service and not mc_store.is_in_standby():
-                self.session.nav.playService(self.prev_service)
+                ps = ""
+                try:
+                    ps = (self.prev_service.toString() or "").lower()
+                except Exception:
+                    ps = ""
+                # Keinen HTTP/IPTV-Hintergrundstream reaktivieren (verhindert Doppel-Connection!)
+                if "http%3a" not in ps and "https%3a" not in ps and "http:" not in ps and "https:" not in ps:
+                    self.session.nav.playService(self.prev_service)
         except Exception:
             pass
 

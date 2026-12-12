@@ -145,6 +145,60 @@ def toggle_fav(it):
         return True
 
 
+def liked_videos():
+    with _LOCK:
+        return list(_load_state().get("liked") or [])
+
+
+def disliked_videos():
+    with _LOCK:
+        return list(_load_state().get("disliked") or [])
+
+
+def get_video_rating(it):
+    k = item_key(it)
+    if not k:
+        return ""
+    with _LOCK:
+        st = _load_state()
+        if any(item_key(x) == k for x in (st.get("liked") or [])):
+            return "like"
+        if any(item_key(x) == k for x in (st.get("disliked") or [])):
+            return "dislike"
+    return ""
+
+
+def set_video_rating(it, rating):
+    k = item_key(it)
+    if not k:
+        return ""
+    slim = {
+        "videoId": it.get("videoId") or "",
+        "id": it.get("id") or it.get("videoId") or "",
+        "name": it.get("name") or "",
+        "logo": it.get("logo") or "",
+        "channel": it.get("channel") or "",
+        "channelId": it.get("channelId") or "",
+        "duration": it.get("duration") or "",
+        "duration_s": int(it.get("duration_s") or 0),
+        "cat_name": it.get("cat_name") or "YouTube",
+        "plot": it.get("plot") or "",
+        "is_live": bool(it.get("is_live")),
+    }
+    with _LOCK:
+        st = _load_state()
+        lk = [x for x in (st.get("liked") or []) if item_key(x) != k]
+        dk = [x for x in (st.get("disliked") or []) if item_key(x) != k]
+        if rating == "like":
+            lk.insert(0, slim)
+        elif rating == "dislike":
+            dk.insert(0, slim)
+        st["liked"] = lk[:150]
+        st["disliked"] = dk[:150]
+        _save_state(st)
+    return rating
+
+
 def recent_list():
     with _LOCK:
         return list(_load_state().get("recent") or [])

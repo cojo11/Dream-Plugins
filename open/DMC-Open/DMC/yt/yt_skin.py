@@ -3,9 +3,28 @@
 import os
 
 from enigma import eListboxPythonMultiContent, getDesktop, RT_HALIGN_LEFT, RT_VALIGN_CENTER
-from Components.MultiContent import MultiContentEntryText
+from Components.MultiContent import MultiContentEntryText, MultiContentEntryPixmapAlphaBlend
+from Tools.LoadPixmap import LoadPixmap
 
 from . import yt_store
+
+_ICON_CACHE = {}
+
+
+def _load_icon(icon_name):
+    if not icon_name:
+        return None
+    if icon_name in _ICON_CACHE:
+        return _ICON_CACHE[icon_name]
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", icon_name)
+    px = None
+    if os.path.isfile(p):
+        try:
+            px = LoadPixmap(p)
+        except Exception:
+            px = None
+    _ICON_CACHE[icon_name] = px
+    return px
 
 COL_TEXT = 0x00EDEFF2
 COL_GOLD = 0x00E5B243
@@ -402,7 +421,7 @@ def build_oauth_skin():
     )
 
 
-def make_row_entry(obj, text, width, height, is_header=False, active=False, focused=False):
+def make_row_entry(obj, text, width, height, is_header=False, active=False, focused=False, icon_name=""):
     txt = yt_store.u8(text)
     if is_header:
         return [
@@ -435,6 +454,46 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
         back = COL_CARD
         b_col = COL_CARD
         b_w = 0
+
+    ic_px = _load_icon(icon_name) if icon_name else None
+    if ic_px is not None:
+        ic_w = sx(36)
+        ic_h = sy(36)
+        ic_x = sx(8)
+        ic_y = max(sy(1), (height - ic_h) // 2)
+        tx = ic_x + ic_w + sx(12)
+        return [
+            obj,
+            MultiContentEntryText(
+                pos=(sx(2), sy(1)),
+                size=(width - sx(4), height - sy(2)),
+                font=0,
+                flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
+                text="",
+                color=col,
+                color_sel=col,
+                backcolor=back,
+                backcolor_sel=back,
+                border_width=b_w,
+                border_color=b_col,
+            ),
+            MultiContentEntryPixmapAlphaBlend(
+                pos=(ic_x, ic_y),
+                size=(ic_w, ic_h),
+                png=ic_px,
+            ),
+            MultiContentEntryText(
+                pos=(tx, sy(2)),
+                size=(max(sx(40), width - tx - sx(6)), height - sy(4)),
+                font=0,
+                flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
+                text=txt,
+                color=col,
+                color_sel=col,
+                backcolor=back,
+                backcolor_sel=back,
+            ),
+        ]
 
     return [
         obj,

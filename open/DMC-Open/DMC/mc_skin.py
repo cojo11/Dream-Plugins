@@ -2,10 +2,30 @@
 """Shadow-WQHD Skin-Builder für LineaMediaCenter (1280x720, 1920x1080, 2560x1440)."""
 from __future__ import division
 import os
-from enigma import getDesktop, gFont, RT_HALIGN_LEFT, RT_VALIGN_CENTER
-from Components.MultiContent import MultiContentEntryText
+from enigma import getDesktop, gFont, RT_HALIGN_LEFT, RT_HALIGN_CENTER, RT_VALIGN_CENTER
+from Components.MultiContent import MultiContentEntryText, MultiContentEntryPixmapAlphaBlend
+from Tools.LoadPixmap import LoadPixmap
 
 from . import mc_store
+
+_YT_ICON_CACHE = {}
+
+
+def _load_row_icon(icon_name):
+    if not icon_name:
+        return None
+    if icon_name in _YT_ICON_CACHE:
+        return _YT_ICON_CACHE[icon_name]
+    base = os.path.dirname(os.path.abspath(__file__))
+    p = os.path.join(base, "yt", "icons", icon_name)
+    px = None
+    if os.path.isfile(p):
+        try:
+            px = LoadPixmap(p)
+        except Exception:
+            px = None
+    _YT_ICON_CACHE[icon_name] = px
+    return px
 
 COL_BG = 0x000E1215
 COL_CARD = 0x0013191C
@@ -162,7 +182,7 @@ def build_main_skin():
         w - sx(560), sy(10), sx(538), sy(44), sf(24),
 
         c1_x, body_y, c1_w, body_h,
-        c1_x + sx(4), body_y + sy(6), lo["c1_list_w"], body_h - sy(12), sb_attr,
+        c1_x + sx(4), body_y + sy(2), lo["c1_list_w"], body_h - sy(4), sb_attr,
         sep1_x, body_y, body_h,
 
         c2_x, body_y, c2_w, body_h,
@@ -421,9 +441,97 @@ def build_text_info_skin():
     )
 
 
-def make_row_entry(obj, text, width, height, is_header=False, active=False, focused=False, sub_text="", main_px=0, is_chan=False):
+def make_row_entry(obj, text, width, height, is_header=False, active=False, focused=False, sub_text="", main_px=0, is_chan=False, is_box=False, is_sub=False, icon_name=""):
     txt = mc_store.u8(text)
     sub = mc_store.u8(sub_text) if sub_text else ""
+    if is_box:
+        if focused:
+            box_bg = COL_ROW_SEL
+            box_border = 0x0052ACFF
+            box_col = COL_TEXT
+        elif active:
+            box_bg = 0x001D2930
+            box_border = COL_GOLD
+            box_col = COL_GOLD
+        else:
+            box_bg = 0x00182228
+            box_border = 0x006A89A7
+            box_col = COL_TEXT
+        pad_x = sx(18)
+        pad_top = sy(4)
+        box_h = max(sy(30), height - sy(6))
+        return [
+            obj,
+            MultiContentEntryText(
+                pos=(0, 0),
+                size=(width, height),
+                font=0,
+                flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER,
+                text="",
+                color=COL_CARD,
+                color_sel=COL_CARD,
+                backcolor=COL_CARD,
+                backcolor_sel=COL_CARD,
+            ),
+            MultiContentEntryText(
+                pos=(pad_x, pad_top),
+                size=(width - 2 * pad_x, box_h),
+                font=0,
+                flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER,
+                text=txt,
+                color=box_col,
+                color_sel=box_col,
+                backcolor=box_bg,
+                backcolor_sel=box_bg,
+                border_width=max(2, sx(2)),
+                border_color=box_border,
+            ),
+        ]
+
+    if is_sub:
+        if focused:
+            scol = 0x0052ACFF
+            sbg = COL_ROW_SEL
+            sb_w = max(1, sx(1))
+            sb_c = COL_BORDER_ACCENT
+        elif active:
+            scol = COL_GOLD
+            sbg = COL_ROW_ACT
+            sb_w = 0
+            sb_c = COL_CARD
+        else:
+            scol = 0x00CFD8DF
+            sbg = COL_CARD
+            sb_w = 0
+            sb_c = COL_CARD
+        return [
+            obj,
+            MultiContentEntryText(
+                pos=(0, 0),
+                size=(width, height),
+                font=1,
+                flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER,
+                text="",
+                color=COL_CARD,
+                color_sel=COL_CARD,
+                backcolor=COL_CARD,
+                backcolor_sel=COL_CARD,
+            ),
+            MultiContentEntryText(
+                pos=(sx(18), sy(1)),
+                size=(width - sx(36), height - sy(2)),
+                font=1,
+                flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER,
+                text=txt,
+                color=scol,
+                color_sel=scol,
+                backcolor=sbg,
+                backcolor_sel=sbg,
+                border_width=sb_w,
+                border_color=sb_c,
+            ),
+        ]
+
     if is_header:
         return [
             obj,
@@ -493,6 +601,46 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
             ]
     elif sub:
         txt = txt + "  " + sub
+
+    ic_px = _load_row_icon(icon_name) if icon_name else None
+    if ic_px is not None:
+        ic_w = sx(36)
+        ic_h = sy(36)
+        ic_x = sx(10)
+        ic_y = max(sy(1), (height - ic_h) // 2)
+        tx = ic_x + ic_w + sx(14)
+        return [
+            obj,
+            MultiContentEntryText(
+                pos=(sx(2), sy(1)),
+                size=(width - sx(4), height - sy(2)),
+                font=0,
+                flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
+                text="",
+                color=col,
+                color_sel=col,
+                backcolor=back,
+                backcolor_sel=back,
+                border_width=b_w,
+                border_color=b_col,
+            ),
+            MultiContentEntryPixmapAlphaBlend(
+                pos=(ic_x, ic_y),
+                size=(ic_w, ic_h),
+                png=ic_px,
+            ),
+            MultiContentEntryText(
+                pos=(tx, sy(2)),
+                size=(max(sx(40), width - tx - sx(8)), height - sy(4)),
+                font=0,
+                flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
+                text=txt,
+                color=col,
+                color_sel=col,
+                backcolor=back,
+                backcolor_sel=back,
+            ),
+        ]
 
     return [
         obj,
