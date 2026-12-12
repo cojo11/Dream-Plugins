@@ -938,6 +938,10 @@ class DMCYTMainScreen(Screen):
         self["brand"] = Label("DMC · YouTube (1080p)")
         self["cat_badge"] = Label("")
         self["dl_badge"] = Label("")
+        self["dl_bar_bg"] = Label("")
+        self["dl_bar_fg"] = Label("")
+        self._dl_bar_w = lo["dl_bar_w"]
+        self._dl_bar_h = lo["dl_bar_h"]
         self["clock"] = Label("")
 
         self["cat_list"] = YTList(lo["c1_list_w"], yt_skin.sy(48), font_big=22, font_small=17)
@@ -1022,8 +1026,22 @@ class DMCYTMainScreen(Screen):
         lt = time.localtime()
         _wd = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
         self["clock"].setText("%s, %s" % (_wd[lt.tm_wday], time.strftime("%d.%m.%Y  %H:%M:%S", lt)))
-        cnt = yt_api.active_dl_count()
-        self["dl_badge"].setText(("● DL (%d) läuft…" % cnt) if cnt > 0 else yt_store.u8(yt_store.default_rec_dir()))
+        try:
+            from ..iptv import aufnahmen as _iptv_auf
+            snap = _iptv_auf.top_bar_progress_snapshot(yt_api.active_dl_jobs())
+        except Exception:
+            snap = {"active": False}
+        if snap.get("active"):
+            self["dl_badge"].setText(yt_store.u8(snap["text"]))
+            self["dl_bar_bg"].show()
+            fw = max(4, min(self._dl_bar_w, int(round(self._dl_bar_w * float(snap.get("ratio") or 0.05)))))
+            if self["dl_bar_fg"].instance is not None:
+                self["dl_bar_fg"].instance.resize(eSize(fw, self._dl_bar_h))
+            self["dl_bar_fg"].show()
+        else:
+            self["dl_badge"].setText("")
+            self["dl_bar_bg"].hide()
+            self["dl_bar_fg"].hide()
 
     def _build_cats(self):
         rows = []

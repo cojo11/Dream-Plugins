@@ -431,7 +431,7 @@ def start_download(item, on_done=None):
         while os.path.exists(out_path):
             out_path = os.path.join(rec_dir, "%s (%d).mp4" % (base, i))
             i += 1
-        job = {"key": key, "name": item.get("name") or base, "path": out_path, "bytes": 0}
+        job = {"key": key, "name": item.get("name") or base, "path": out_path, "bytes": 0, "total_bytes": 0, "kbps": 0.0, "started_at": time.time()}
         _DL_ACTIVE[key] = job
 
     def worker():
@@ -458,6 +458,11 @@ def start_download(item, on_done=None):
                     pass
             req = portale.Request(mc_store.u8(url), headers={"User-Agent": portale.UA})
             resp = portale._opener().open(req, timeout=20)
+            cl_hdr = resp.headers.get("Content-Length") if hasattr(resp, "headers") and resp.headers else None
+            if cl_hdr and str(cl_hdr).isdigit():
+                job["total_bytes"] = int(cl_hdr)
+            last_t = time.time()
+            last_b = 0
             with open(out_path, "wb") as f:
                 while True:
                     chunk = resp.read(65536)
@@ -465,6 +470,11 @@ def start_download(item, on_done=None):
                         break
                     f.write(chunk)
                     job["bytes"] += len(chunk)
+                    now_dl = time.time()
+                    if now_dl - last_t >= 0.8:
+                        job["kbps"] = ((job["bytes"] - last_b) / 1024.0) / max(0.1, now_dl - last_t)
+                        last_t = now_dl
+                        last_b = job["bytes"]
             resp.close()
         except Exception:
             pass
@@ -486,6 +496,20 @@ def start_download(item, on_done=None):
 def active_dl_count():
     with _DL_LOCK:
         return len(_DL_ACTIVE)
+
+
+def active_dl_jobs():
+    with _DL_LOCK:
+        return [dict(j) for j in _DL_ACTIVE.values()]
+
+
+def _all_dmc_extra_dl_jobs():
+    out = active_dl_jobs()
+    try:
+        out.extend(yt_api.active_dl_jobs())
+    except Exception:
+        pass
+    return out
 
 
 # ================================================================ Listen-Widget
@@ -976,8 +1000,11 @@ class LineaMCPlayerScreen(
             pass
 
     def _update_dl_badge(self):
-        cnt = active_dl_count()
-        self["dl_info"].setText(("DL: %d aktiv" % cnt) if cnt > 0 else (mc_store.u8(self.item.get("duration") or "") or "VOD"))
+        snap = iptv_aufnahmen.top_bar_progress_snapshot(_all_dmc_extra_dl_jobs())
+        if snap.get("active"):
+            self["dl_info"].setText(mc_store.u8(snap["text"].split("·")[0].strip()))
+        else:
+            self["dl_info"].setText(mc_store.u8(self.item.get("duration") or "") or "VOD")
 
     def _set_progress(self, pct):
         try:
@@ -2143,6 +2170,9 @@ class DMCTextInfoScreen(Screen):
         elif tab == "changelog":
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
+                "VERSION 3.9\n"
+                "• Live-Download-Status-Balken in der oberen Kopfleiste: Grafischer Fortschrittsbalken mit Prozentanzeige, geladenen MB/GB & Geschwindigkeit für alle laufenden Downloads & Aufnahmen\n"
+                "• Movieplayer-Infos erweitert: Direkt unter dem Film-Poster werden Dateigröße und echte Spielzeit angezeigt; ganz oben in der Kopfleiste stehen (exklusiv im Movieplayer) Gesamtgröße und freier Speicherplatz des Laufwerks\n\n"
                 "VERSION 3.8\n"
                 "• EPG-Priorität auf GitHub-Cloud-EPG gedreht (DE, AT, CH, NL, BE & TR): Echte Live-Sendezeiten & volle deutsche Beschreibungen in 0 ms direkt aus dem RAM – fehlerhaftes/veraltetes Anbieter-EPG überschreibt keine Sender mehr (bleibt als Fallback für weitere Sprachen aktiv)\n"
                 "• InfoBar-Fix unter DreamOS: Verhindert, dass eine beim Box-Start noch offene DreamOS-System-InfoBar leer im Hintergrund unter dem DMC-/IPTV-Player stehen bleibt\n\n"
@@ -2241,9 +2271,15 @@ class LineaMCMainScreen(Screen):
         self._logo_url = ""
         self._suspended_http_service = None
 
+        self._dl_bar_w = lo["dl_bar_w"]
+        self._dl_bar_h = lo["dl_bar_h"]
+        self._base_portal_badge = ""
         self["brand"] = Label(mc_store.u8(mc_store.DMC_TITLE))
         self["portal_badge"] = Label("")
+        self["hdd_badge"] = Label("")
         self["dl_badge"] = Label("")
+        self["dl_bar_bg"] = Label("")
+        self["dl_bar_fg"] = Label("")
         self["clock"] = Label("")
 
         self["portal_list"] = MCList(lo["c1_list_w"], mc_skin.sy(42), font_big=21, font_small=18)
@@ -2353,12 +2389,39 @@ class LineaMCMainScreen(Screen):
                 pass
             self._suspended_http_service = None
 
+    def _set_portal_badge(self, txt):
+        self._base_portal_badge = mc_store.to_unicode(txt or "")
+        self._update_top_status()
+
+    def _update_top_status(self):
+        in_movies = self._is_movies_view()
+        disk_txt = iptv_aufnahmen.disk_space_info()[2] if in_movies else ""
+        snap = iptv_aufnahmen.top_bar_progress_snapshot(_all_dmc_extra_dl_jobs())
+        if snap.get("active"):
+            self["hdd_badge"].setText("")
+            self["dl_badge"].setText(mc_store.u8(snap["text"]))
+            self["dl_bar_bg"].show()
+            fw = max(4, min(self._dl_bar_w, int(round(self._dl_bar_w * float(snap.get("ratio") or 0.05)))))
+            if self["dl_bar_fg"].instance is not None:
+                self["dl_bar_fg"].instance.resize(eSize(fw, self._dl_bar_h))
+            self["dl_bar_fg"].show()
+            if in_movies and disk_txt:
+                compact_disk = disk_txt.replace("Gesamt: ", "").replace("Verfügbar: ", "Frei: ")
+                self["portal_badge"].setText(mc_store.u8(compact_disk))
+            else:
+                self["portal_badge"].setText(mc_store.u8(self._base_portal_badge))
+        else:
+            self["dl_badge"].setText("")
+            self["dl_bar_bg"].hide()
+            self["dl_bar_fg"].hide()
+            self["portal_badge"].setText(mc_store.u8(self._base_portal_badge))
+            self["hdd_badge"].setText(mc_store.u8(disk_txt) if in_movies else "")
+
     def _tick_clock(self):
         lt = time.localtime()
         _wd = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
         self["clock"].setText("%s, %s" % (_wd[lt.tm_wday], time.strftime("%d.%m.%Y  %H:%M:%S", lt)))
-        cnt = active_dl_count()
-        self["dl_badge"].setText(("● DL (%d) läuft…" % cnt) if cnt > 0 else mc_store.u8(mc_store.default_rec_dir()))
+        self._update_top_status()
 
     def _sidebar_mode(self):
         m = mc_store.u8(mc_store.get_dmc_settings().get("sidebar_mode") or "fixed")
@@ -2561,7 +2624,7 @@ class LineaMCMainScreen(Screen):
         self.nav_stack = []
         self["item_list"].set_items([])
         self["col2_title"].setText("")
-        self["portal_badge"].setText(mc_store.u8(badge_txt))
+        self._set_portal_badge(badge_txt)
         self["det_meta"].setText("")
         self["det_title"].setText("")
         self["det_desc"].setText("")
@@ -2613,7 +2676,7 @@ class LineaMCMainScreen(Screen):
         self.nav_stack = []
         self._load_seq += 1
         my_seq = self._load_seq
-        self["portal_badge"].setText(mc_store.u8(pname))
+        self._set_portal_badge(pname)
         self["col2_title"].setText("Lade %s …" % mc_store.u8(pname))
 
         def worker():
@@ -2634,6 +2697,7 @@ class LineaMCMainScreen(Screen):
                     self["item_list"].set_items([])
                     return
                 self.entries = loaded
+                self._update_top_status()
                 cnt = len([x for x in loaded if not x.get("is_header") and not x.get("no_fav")])
                 keep_pos = 0
                 if pid == "cat:tv":
@@ -2768,18 +2832,39 @@ class LineaMCMainScreen(Screen):
             self["det_desc"].setText("")
             return
         meta = []
-        if it.get("cat_name"):
-            meta.append(mc_store.u8(it["cat_name"]))
-        if it.get("duration"):
-            meta.append(mc_store.u8(it["duration"]))
         if it.get("mc_kind") == "hdd_movie":
+            fp_m = mc_store.u8(it.get("url") or "")
+            sz_s = mc_store.u8(it.get("size_str") or "")
+            rt_s = mc_store.u8(it.get("runtime_str") or "")
+            if fp_m and os.path.isfile(fp_m):
+                try:
+                    cur_sz = os.path.getsize(fp_m)
+                    sz_s = mc_store.u8(iptv_aufnahmen.format_size(cur_sz))
+                    if not rt_s:
+                        d_s = iptv_aufnahmen.probe_video_duration_sec(fp_m, cur_sz, os.path.getmtime(fp_m))
+                        rt_s = mc_store.u8(iptv_aufnahmen.format_duration_de(d_s))
+                except Exception:
+                    pass
+            if sz_s:
+                meta.append("Größe: %s" % sz_s)
+            if rt_s:
+                meta.append("Spielzeit: %s" % rt_s)
             rsec = iptv_speicher.get_resume(iptv_speicher.watch_key(it))
-        elif it.get("mc_kind") in ("iptv_vod", "iptv_live") and it.get("iptv_ch"):
-            rsec = iptv_speicher.get_resume(iptv_speicher.watch_key(it["iptv_ch"]))
-        elif it.get("mc_kind") == "yt_video" and it.get("yt_raw"):
-            rsec = yt_store.get_resume(it["yt_raw"])
+        elif it.get("folder_kind") == "hdd_browse":
+            d_txt = iptv_aufnahmen.disk_space_info()[2]
+            meta.append(mc_store.u8(d_txt if d_txt else (it.get("cat_name") or "Movieplayer")))
+            rsec = 0
         else:
-            rsec = mc_store.get_resume(it)
+            if it.get("cat_name"):
+                meta.append(mc_store.u8(it["cat_name"]))
+            if it.get("duration"):
+                meta.append(mc_store.u8(it["duration"]))
+            if it.get("mc_kind") in ("iptv_vod", "iptv_live") and it.get("iptv_ch"):
+                rsec = iptv_speicher.get_resume(iptv_speicher.watch_key(it["iptv_ch"]))
+            elif it.get("mc_kind") == "yt_video" and it.get("yt_raw"):
+                rsec = yt_store.get_resume(it["yt_raw"])
+            else:
+                rsec = mc_store.get_resume(it)
         if rsec >= 15:
             meta.append("▶ Ab %s" % mc_store.u8(mc_store.fmt_sec(rsec)))
         self["det_meta"].setText("  ·  ".join(meta))
@@ -3169,6 +3254,7 @@ class LineaMCMainScreen(Screen):
             prev_title, prev_items, prev_idx = self.nav_stack.pop()
             self.entries = prev_items
             self["col2_title"].setText(prev_title)
+            self._update_top_status()
             self._refresh_item_rows(keep_idx=prev_idx)
             self._schedule_detail()
             return
@@ -3396,6 +3482,7 @@ class LineaMCMainScreen(Screen):
         if has_back:
             loaded = [{"name": "... Zurück", "is_back": True}] + loaded
         self.entries = loaded
+        self._update_top_status()
         m_cnt = len([x for x in loaded if x.get("mc_kind") == "hdd_movie"])
         self["col2_title"].setText("Movieplayer · %s (%d)" % (mc_store.u8(iptv_aufnahmen.get_browse_dir()), m_cnt))
         if keep_idx is None:
@@ -3617,7 +3704,7 @@ class LineaMCMainScreen(Screen):
             self.nav_stack = []
             self._load_seq += 1
             my_seq = self._load_seq
-            self["portal_badge"].setText("Suche: %s" % q_s)
+            self._set_portal_badge("Suche: %s" % q_s)
             self["col2_title"].setText("Durchsuche Mediatheken & Netzkino …")
 
             def worker():

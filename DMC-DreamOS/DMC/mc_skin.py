@@ -92,6 +92,7 @@ def main_layout():
         "c1_x": c1_x, "c1_w": c1_w, "c1_list_w": c1_w - sx(8),
         "c2_x": c2_x, "c2_w": c2_w, "c2_list_w": c2_w - sx(8),
         "c3_x": c3_x, "c3_w": c3_w,
+        "dl_bar_w": sx(446), "dl_bar_h": max(4, sy(10)),
     }
 
 
@@ -132,7 +133,10 @@ def build_main_skin():
         <eLabel position="0,%d" size="%d,2" backgroundColor="#0041535C" zPosition="0" />
         <widget name="brand" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00E5B243" backgroundColor="#0028343B" valign="center" transparent="1" />
         <widget name="portal_badge" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00FFFFFF" backgroundColor="#0028343B" halign="center" valign="center" transparent="1" />
-        <widget name="dl_badge" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00A6B2BA" backgroundColor="#0028343B" halign="center" valign="center" transparent="1" />
+        <widget name="hdd_badge" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00A6B2BA" backgroundColor="#0028343B" halign="center" valign="center" transparent="1" />
+        <widget name="dl_badge" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00E5B243" backgroundColor="#0028343B" halign="center" valign="center" transparent="1" zPosition="2" />
+        <widget name="dl_bar_bg" position="%d,%d" size="%d,%d" backgroundColor="#00151C20" zPosition="2" />
+        <widget name="dl_bar_fg" position="%d,%d" size="%d,%d" backgroundColor="#003B9EFF" zPosition="3" />
         <widget name="clock" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#003B9EFF" backgroundColor="#0028343B" halign="right" valign="center" transparent="1" />
 
         <!-- Spalte 1: Portale -->
@@ -176,10 +180,13 @@ def build_main_skin():
         w, h,
         w, top_h,
         top_h, w,
-        sx(20), sy(8), sx(535), sy(48), sf(27),
-        sx(565), sy(10), sx(405), sy(44), sf(22),
-        sx(980), sy(10), sx(360), sy(44), sf(20),
-        w - sx(560), sy(10), sx(538), sy(44), sf(24),
+        sx(18), sy(8), sx(490), sy(48), sf(26),
+        sx(514), sy(10), sx(376), sy(44), sf(21),
+        sx(896), sy(10), sx(526), sy(44), sf(20),
+        sx(896), sy(4), sx(526), sy(34), sf(19),
+        sx(936), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        sx(936), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        w - sx(490), sy(10), sx(472), sy(44), sf(23),
 
         c1_x, body_y, c1_w, body_h,
         c1_x + sx(4), body_y + sy(2), lo["c1_list_w"], body_h - sy(4), sb_attr,

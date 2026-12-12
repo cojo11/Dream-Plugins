@@ -1,5 +1,5 @@
 {
-  "version": "3.8",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.8_all.deb",
-  "changelog": "• EPG-Priorität auf GitHub-Cloud-EPG gedreht (DE, AT, CH, NL, BE & TR): 100 % echte TV-Zeiten & volle deutsche Beschreibungen in 0 ms aus dem RAM (Anbieter-EPG bleibt Fallback für weitere Sprachen)\n• InfoBar-Fix unter DreamOS: Keine hängenbleibende leere System-InfoBar mehr im Hintergrund\n• Inkl. aller Neuerungen aus v3.7 (Kasten-Sidebar, gebündeltes „Meins“, Kodi-YouTube, Sport, Podcasts & Live-Cams)"
+  "version": "3.9",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_3.9_all.deb",
+  "changelog": "• Live-Download-Status-Balken oben in der Kopfleiste (Prozentanzeige, geladene MB/GB & Geschwindigkeit)\n• Movieplayer erweitert: Dateigröße & echte Spielzeit direkt unter dem Poster + Gesamtgröße & verfügbarer Speicher oben in der Leiste (exklusiv im Movieplayer)\n• GitHub-Cloud-EPG als Hauptquelle (DE, AT, CH, NL, BE & TR) + DreamOS InfoBar-Fix"
 }

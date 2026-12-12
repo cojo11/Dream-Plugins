@@ -259,7 +259,7 @@ def _finish_job(job, status="done", err=""):
             job.get("title") or job.get("ch_name") or "Aufnahme",
             job.get("desc") or "",
             job["started_at"],
-            duration_s=(now - job["started_at"]),
+            duration_s=((now - job["started_at"]) if job["kind"] == "live" else probe_video_duration_sec(job["path"])),
             filesize=job.get("bytes", 0),
         )
     job["status"] = status
@@ -921,6 +921,331 @@ def shutdown_all():
     time.sleep(0.3)
 
 
+
+# ---------------------------------------------------------------- Speicherplatz, Spielzeit-Prober & Download-Balken
+_DUR_CACHE = {}
+_DISK_CACHE = {}
+
+
+def _byte_ord(val):
+    return ord(val) if isinstance(val, str) else int(val)
+
+
+def format_size(num_bytes):
+    b = float(max(0, int(num_bytes or 0)))
+    mb = b / (1024.0 * 1024.0)
+    if mb >= 1024.0 * 1024.0:
+        return "%.2f TB" % (mb / (1024.0 * 1024.0))
+    if mb >= 1024.0:
+        return "%.2f GB" % (mb / 1024.0)
+    if mb >= 10.0:
+        return "%.0f MB" % mb
+    if mb > 0.0:
+        return "%.1f MB" % mb
+    return "0 MB"
+
+
+def format_disk_size(num_bytes):
+    gb = float(max(0, int(num_bytes or 0))) / (1024.0 ** 3)
+    if gb >= 1024.0:
+        return "%.2f TB" % (gb / 1024.0)
+    if gb >= 100.0:
+        return "%.0f GB" % gb
+    return "%.1f GB" % gb
+
+
+def disk_space_info(custom_dir=None):
+    """Liefert (total_bytes, avail_bytes, 'Gesamt: ...  ·  Verfügbar: ...'), 3s gecacht."""
+    try:
+        rec_dir = i18n.u8(get_browse_dir(custom_dir))
+        if not rec_dir or not os.path.exists(rec_dir):
+            return 0, 0, ""
+        now = time.time()
+        hit = _DISK_CACHE.get(rec_dir)
+        if hit and (now - hit[0]) < 3.0:
+            return hit[1], hit[2], hit[3]
+        st = os.statvfs(rec_dir)
+        tot_b = int(st.f_blocks) * int(st.f_frsize)
+        avail_b = int(st.f_bavail) * int(st.f_frsize)
+        if tot_b <= 0:
+            return 0, 0, ""
+        txt = "Gesamt: %s  ·  Verfügbar: %s" % (format_disk_size(tot_b), format_disk_size(avail_b))
+        _DISK_CACHE[rec_dir] = (now, tot_b, avail_b, txt)
+        return tot_b, avail_b, txt
+    except Exception:
+        return 0, 0, ""
+
+
+def format_duration_de(sec):
+    s = int(sec or 0)
+    if s <= 0:
+        return ""
+    h = s // 3600
+    m = (s % 3600) // 60
+    rem = s % 60
+    if h > 0:
+        return "%d Std. %d Min." % (h, m)
+    if m > 0:
+        return "%d Min." % m
+    return "%d Sek." % rem
+
+
+def probe_video_duration_sec(filepath, fsize=None, mtime=None):
+    """Liest die echte Spielzeit einer lokalen Videodatei (.mkv, .mp4, .ts, .avi) in < 1 ms direkt aus dem Container-Header."""
+    try:
+        import struct
+        p = i18n.u8(filepath)
+        if not p or not os.path.isfile(p):
+            return 0
+        if fsize is None or mtime is None:
+            st = os.stat(p)
+            fsize = st.st_size
+            mtime = st.st_mtime
+        if fsize < 1024:
+            return 0
+        ck = (p, int(fsize), int(mtime or 0))
+        cached = _DUR_CACHE.get(ck)
+        if cached is not None:
+            return cached
+
+        low = p.lower()
+        sec = 0
+
+        # 1) MKV / WebM: EBML Segment -> Info (0x1549A966), SeekHead-Referenz (0x53AB84) überspringen
+        if low.endswith((".mkv", ".webm")):
+            with open(p, "rb") as f:
+                buf = f.read(131072)
+
+            def _read_vint(b, pos, mask=True):
+                if pos >= len(b):
+                    return 0, pos
+                first = _byte_ord(b[pos])
+                if first == 0:
+                    return 0, pos + 1
+                length = 1
+                bit = 0x80
+                while length <= 8 and not (first & bit):
+                    length += 1
+                    bit >>= 1
+                if pos + length > len(b):
+                    return 0, len(b)
+                val = (first & (bit - 1)) if mask else first
+                for i in range(1, length):
+                    val = (val << 8) | _byte_ord(b[pos + i])
+                return val, pos + length
+
+            search_from = 0
+            while True:
+                idx = buf.find(b"\x15\x49\xa9\x66", search_from)
+                if idx == -1:
+                    break
+                search_from = idx + 4
+                if idx >= 3 and buf[idx - 3:idx] == b"\x53\xab\x84":
+                    continue
+                info_len, pos = _read_vint(buf, idx + 4, mask=True)
+                end_p = min(len(buf), pos + max(64, min(info_len, 32768)))
+                tc_scale = 1000000
+                dur_raw = None
+                while pos < end_p:
+                    eid, p2 = _read_vint(buf, pos, mask=False)
+                    if eid == 0 or p2 >= end_p:
+                        break
+                    elen, p3 = _read_vint(buf, p2, mask=True)
+                    if p3 + elen > len(buf) or elen < 0:
+                        break
+                    if eid == 0x2AD7B1 and 1 <= elen <= 8:
+                        v = 0
+                        for i in range(elen):
+                            v = (v << 8) | _byte_ord(buf[p3 + i])
+                        if v > 0:
+                            tc_scale = v
+                    elif eid == 0x4489 and elen in (4, 8):
+                        dur_raw = struct.unpack(">f" if elen == 4 else ">d", buf[p3:p3 + elen])[0]
+                    pos = p3 + elen
+                if dur_raw and dur_raw > 0:
+                    cand_s = int(round((dur_raw * tc_scale) / 1000000000.0))
+                    if 1 <= cand_s <= 86400 * 2:
+                        sec = cand_s
+                        break
+
+        # 2) MP4 / M4V / MOV: ISO-BMFF moov -> mvhd Atom
+        elif low.endswith((".mp4", ".m4v", ".mov")):
+            with open(p, "rb") as f:
+                pos = 0
+                steps = 0
+                while pos + 8 <= fsize and steps < 256:
+                    steps += 1
+                    f.seek(pos)
+                    hdr = f.read(8)
+                    if len(hdr) < 8:
+                        break
+                    sz, btype = struct.unpack(">I4s", hdr)
+                    hdr_len = 8
+                    if sz == 1:
+                        ext = f.read(8)
+                        if len(ext) < 8:
+                            break
+                        sz = struct.unpack(">Q", ext)[0]
+                        hdr_len = 16
+                    elif sz == 0:
+                        sz = fsize - pos
+                    if sz < hdr_len:
+                        break
+                    if btype == b"moov":
+                        moov_end = min(fsize, pos + sz)
+                        sub = pos + hdr_len
+                        sub_steps = 0
+                        while sub + 8 <= moov_end and sub_steps < 128:
+                            sub_steps += 1
+                            f.seek(sub)
+                            sh = f.read(8)
+                            if len(sh) < 8:
+                                break
+                            ssz, stype = struct.unpack(">I4s", sh)
+                            if ssz < 8:
+                                break
+                            if stype == b"mvhd":
+                                data = f.read(min(120, ssz - 8))
+                                if data:
+                                    ver = _byte_ord(data[0])
+                                    if ver == 0 and len(data) >= 20:
+                                        ts, dur = struct.unpack(">II", data[12:20])
+                                        if ts > 0:
+                                            sec = int(round(float(dur) / ts))
+                                    elif ver == 1 and len(data) >= 32:
+                                        ts, dur = struct.unpack(">IQ", data[20:32])
+                                        if ts > 0:
+                                            sec = int(round(float(dur) / ts))
+                                break
+                            sub += ssz
+                        break
+                    pos += sz
+
+        # 3) AVI: RIFF avih Header
+        elif low.endswith(".avi"):
+            with open(p, "rb") as f:
+                buf = f.read(16384)
+            aidx = buf.find(b"avih")
+            if aidx != -1 and aidx + 28 <= len(buf):
+                usec, _mbr, _pad, _fl, tot_fr = struct.unpack("<IIIII", buf[aidx + 8:aidx + 28])
+                if usec > 0 and tot_fr > 0:
+                    cand_s = int(round((float(usec) * float(tot_fr)) / 1000000.0))
+                    if 1 <= cand_s <= 86400 * 2:
+                        sec = cand_s
+
+        # 4) MPEG-TS (.ts / .m2ts / .mts): Enigma2 .meta PTS oder Start-/End-PES-PTS
+        elif low.endswith((".ts", ".m2ts", ".mts")):
+            mp = p + i18n.u8(".meta")
+            if os.path.isfile(mp):
+                try:
+                    with open(mp, "rb") as mf:
+                        ml = mf.read().splitlines()
+                    if len(ml) > 5:
+                        pts = int(ml[5].strip() or b"0")
+                        if pts >= 90000:
+                            sec = int(pts // 90000)
+                except Exception:
+                    pass
+            if sec <= 0:
+                def _scan_pts(chunk, reverse=False):
+                    n = len(chunk)
+                    pts_list = []
+                    idx = 0
+                    while idx + 188 <= n:
+                        if _byte_ord(chunk[idx]) != 0x47:
+                            idx += 1
+                            continue
+                        b1 = _byte_ord(chunk[idx + 1])
+                        b3 = _byte_ord(chunk[idx + 3])
+                        pusi = (b1 & 0x40) != 0
+                        afc = (b3 >> 4) & 0x3
+                        off = idx + 4
+                        if afc in (2, 3) and off < idx + 188:
+                            off += 1 + _byte_ord(chunk[off])
+                        if pusi and afc in (1, 3) and off + 14 <= idx + 188:
+                            if chunk[off:off + 3] == b"\x00\x00\x01" and (_byte_ord(chunk[off + 7]) & 0x80):
+                                p0 = _byte_ord(chunk[off + 9])
+                                p1 = _byte_ord(chunk[off + 10])
+                                p2 = _byte_ord(chunk[off + 11])
+                                p3b = _byte_ord(chunk[off + 12])
+                                p4 = _byte_ord(chunk[off + 13])
+                                pts_v = (((p0 >> 1) & 0x7) << 30) | (p1 << 22) | ((p2 >> 1) << 15) | (p3b << 7) | (p4 >> 1)
+                                pts_list.append(pts_v)
+                                if not reverse and len(pts_list) >= 3:
+                                    return pts_list[0]
+                        idx += 188
+                    if not pts_list:
+                        return None
+                    return pts_list[-1] if reverse else pts_list[0]
+
+                with open(p, "rb") as f:
+                    head = f.read(188 * 1200)
+                    f.seek(max(0, fsize - 188 * 1200))
+                    tail = f.read(188 * 1200)
+                p_st = _scan_pts(head, reverse=False)
+                p_en = _scan_pts(tail, reverse=True)
+                if p_st is not None and p_en is not None:
+                    diff = p_en - p_st
+                    if diff < 0:
+                        diff += (1 << 33)
+                    cand_s = int(diff // 90000)
+                    if 1 <= cand_s <= 86400 * 2:
+                        sec = cand_s
+
+        if len(_DUR_CACHE) > 2500:
+            _DUR_CACHE.clear()
+        _DUR_CACHE[ck] = int(max(0, sec))
+        return int(max(0, sec))
+    except Exception:
+        return 0
+
+
+def top_bar_progress_snapshot(extra_dl_jobs=None):
+    """Bündelt alle aktiven VOD-/MP4-/YT-Downloads und Live-Aufnahmen für den Status-Balken in der Kopfleiste."""
+    jobs = active_jobs()
+    dl_jobs = [j for j in jobs if j.get("kind") != "live"]
+    live_jobs = [j for j in jobs if j.get("kind") == "live"]
+    for ej in (extra_dl_jobs or []):
+        if isinstance(ej, dict):
+            dl_jobs.append(ej)
+
+    if dl_jobs:
+        done_b = sum(int(j.get("bytes") or 0) for j in dl_jobs)
+        known = [j for j in dl_jobs if int(j.get("total_bytes") or 0) > 0]
+        cnt_tag = ("(%d) " % len(dl_jobs)) if len(dl_jobs) > 1 else ""
+        kbps_sum = sum(float(j.get("kbps") or 0.0) for j in dl_jobs)
+        spd_mbs = kbps_sum / 1024.0
+        spd_tag = (" · %.1f MB/s" % spd_mbs) if spd_mbs >= 0.05 else ""
+        if known:
+            kn_done = sum(int(j.get("bytes") or 0) for j in known)
+            kn_tot = sum(int(j.get("total_bytes") or 0) for j in known)
+            ratio = max(0.02, min(1.0, float(kn_done) / float(max(1, kn_tot))))
+            pct = max(0, min(100, int(round(kn_done * 100.0 / float(max(1, kn_tot))))))
+            txt = "⬇ %s%d%% · %s / %s%s" % (cnt_tag, pct, format_size(done_b), format_size(kn_tot), spd_tag)
+        else:
+            ratio = ((int(time.time()) % 10) + 1) / 10.0
+            txt = "⬇ %s%s%s" % (cnt_tag, format_size(done_b), spd_tag)
+        return {"active": True, "kind": "dl", "text": txt, "ratio": ratio}
+
+    if live_jobs:
+        j0 = live_jobs[0]
+        done_b = sum(int(j.get("bytes") or 0) for j in live_jobs)
+        cnt_tag = ("(%d) " % len(live_jobs)) if len(live_jobs) > 1 else ""
+        st_at = float(j0.get("started_at") or time.time())
+        sp_at = float(j0.get("stop_at") or 0)
+        if sp_at > st_at + 10:
+            ratio = max(0.03, min(1.0, (time.time() - st_at) / (sp_at - st_at)))
+            pct = max(0, min(100, int(round(ratio * 100.0))))
+            txt = "● REC %s%d%% · %s" % (cnt_tag, pct, format_size(done_b))
+        else:
+            mins = int(max(0, time.time() - st_at) // 60)
+            ratio = 1.0
+            txt = "● REC %s%d Min. · %s" % (cnt_tag, mins, format_size(done_b))
+        return {"active": True, "kind": "rec", "text": txt, "ratio": ratio}
+
+    return {"active": False, "kind": "", "text": "", "ratio": 0.0}
+
+
 def _parse_local_txt(txt_path):
     info = {}
     try:
@@ -1027,10 +1352,18 @@ def scan_local_movies(custom_dir=None):
         vinfo = _parse_local_txt(txt_p) if os.path.isfile(txt_p) else {}
         if meta_desc and not vinfo.get("plot"):
             vinfo["plot"] = meta_desc
-        size_mb = fsize / (1024.0 * 1024.0)
-        size_str = ("%.2f GB" % (size_mb / 1024.0)) if size_mb >= 1024.0 else ("%.0f MB" % size_mb)
-        if not vinfo.get("duration"):
-            vinfo["duration"] = "%s · %s" % (ext.lstrip(".").upper(), size_str)
+        size_str = format_size(fsize)
+        dur_sec = probe_video_duration_sec(full_p, fsize, mtime)
+        runtime_str = format_duration_de(dur_sec)
+        if not runtime_str:
+            raw_vd = i18n.to_unicode(vinfo.get("duration") or "").strip()
+            if raw_vd and "·" not in raw_vd and "MB" not in raw_vd and "GB" not in raw_vd:
+                runtime_str = raw_vd
+        vinfo["size_str"] = size_str
+        if runtime_str:
+            vinfo["duration"] = "Größe: %s  ·  Spielzeit: %s" % (size_str, runtime_str)
+        else:
+            vinfo["duration"] = "Größe: %s" % size_str
         poster = _find_local_poster(full_p, stem)
         disp_name = meta_title or base_title
         if isinstance(disp_name, bytes):
@@ -1047,6 +1380,11 @@ def scan_local_movies(custom_dir=None):
             "movie_id": "",
             "series_id": "",
             "plot": vinfo.get("plot", ""),
+            "size_bytes": fsize,
+            "size_str": size_str,
+            "duration_sec": dur_sec,
+            "runtime_str": runtime_str,
+            "duration": vinfo["duration"],
             "_vod_info": vinfo,
             "_mtime": mtime,
         })

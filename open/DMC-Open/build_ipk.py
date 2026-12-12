@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(BASE, "DMC")
-OUT_IPK = r"C:\Users\MyPC\Desktop\DMC\Dreambox\enigma2-plugin-extensions-dmc_3.8_all.ipk"
+OUT_IPK = r"C:\Users\MyPC\Desktop\DMC\Dreambox\enigma2-plugin-extensions-dmc_3.9_all.ipk"
 PLUG_DST = "usr/lib/enigma2/python/Plugins/Extensions/DMC"
 
 
@@ -125,7 +125,7 @@ def main():
 
     control = (
         "Package: enigma2-plugin-extensions-dmc\n"
-        "Version: 3.8\n"
+        "Version: 3.9\n"
         "Architecture: all\n"
         "Section: multimedia\n"
         "Priority: optional\n"

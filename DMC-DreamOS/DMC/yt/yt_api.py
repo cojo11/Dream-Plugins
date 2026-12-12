@@ -2013,6 +2013,31 @@ def active_dl_count():
         return len(_DL_ACTIVE)
 
 
+def active_dl_jobs():
+    with _DL_LOCK:
+        out = []
+        now = time.time()
+        for j in _DL_ACTIVE.values():
+            cur_b = 0
+            for cand_p in (j.get("tmp_path"), j.get("path")):
+                if cand_p and os.path.exists(cand_p):
+                    try:
+                        cur_b = max(cur_b, os.path.getsize(cand_p))
+                    except Exception:
+                        pass
+            el = max(0.5, now - float(j.get("started_at") or now))
+            kbps = (cur_b / 1024.0) / el if cur_b > 0 else 0.0
+            out.append({
+                "kind": "yt",
+                "title": j.get("name") or "YouTube",
+                "bytes": cur_b,
+                "total_bytes": int(j.get("total_bytes") or 0),
+                "kbps": kbps,
+                "started_at": j.get("started_at") or now,
+            })
+        return out
+
+
 def start_download(item, on_done=None):
     vid = item.get("videoId") or item.get("id") or ""
     if not vid or item.get("is_live"):
@@ -2028,7 +2053,7 @@ def start_download(item, on_done=None):
         while os.path.exists(out_path):
             out_path = os.path.join(rec_dir, "%s (%d).mp4" % (base, i))
             i += 1
-        job = {"key": key, "name": item.get("name") or base, "path": out_path}
+        job = {"key": key, "name": item.get("name") or base, "path": out_path, "tmp_path": out_path + ".tmp.mp4", "total_bytes": 0, "started_at": time.time()}
         _DL_ACTIVE[key] = job
 
     def worker():
@@ -2036,6 +2061,7 @@ def start_download(item, on_done=None):
         try:
             res = resolve_stream(dict(item), max_h=1080)
             info = PROXY.get_token(res["token"]) or {}
+            job["total_bytes"] = int((info.get("v_len") or 0) + (info.get("a_len") or 0))
             dl_ua = info.get("ua") or IOS_UA
             if res["mode"] == "mux":
                 v_u = "http://127.0.0.1:%d/raw/v/%s" % (res["port"], res["token"])

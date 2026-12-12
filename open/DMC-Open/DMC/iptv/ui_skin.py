@@ -93,6 +93,8 @@ def main_layout():
         "c3_x": c3_x,
         "c3_w": c3_w,
         "c3_list_w": c3_w - sx(24),
+        "dl_bar_w": sx(410),
+        "dl_bar_h": max(4, sy(10)),
     }
 
 
@@ -136,6 +138,9 @@ def build_main_skin():
         <widget name="brand" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00E5B243" backgroundColor="#0028343B" valign="center" transparent="1" />
         <widget name="srv_badge" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00FFFFFF" backgroundColor="#0028343B" halign="center" valign="center" transparent="1" />
         <widget name="buf_badge" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00A6B2BA" backgroundColor="#0028343B" halign="center" valign="center" transparent="1" />
+        <widget name="dl_badge" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#00E5B243" backgroundColor="#0028343B" halign="center" valign="center" transparent="1" zPosition="2" />
+        <widget name="dl_bar_bg" position="%d,%d" size="%d,%d" backgroundColor="#00151C20" zPosition="2" />
+        <widget name="dl_bar_fg" position="%d,%d" size="%d,%d" backgroundColor="#003B9EFF" zPosition="3" />
         <widget name="clock" position="%d,%d" size="%d,%d" font="Regular;%d" foregroundColor="#003B9EFF" backgroundColor="#0028343B" halign="right" valign="center" transparent="1" />
 
         <!-- Spalte 1: Kategorien -->
@@ -180,10 +185,13 @@ def build_main_skin():
         w, h,
         w, top_h,
         top_h, w,
-        sx(20), sy(8), sx(360), sy(48), sf(30),
-        sx(390), sy(10), sx(480), sy(44), sf(22),
-        sx(890), sy(10), sx(410), sy(44), sf(20),
-        w - sx(560), sy(10), sx(538), sy(44), sf(24),
+        sx(20), sy(8), sx(350), sy(48), sf(29),
+        sx(378), sy(10), sx(500), sy(44), sf(21),
+        sx(886), sy(10), sx(530), sy(44), sf(20),
+        sx(886), sy(4), sx(530), sy(34), sf(19),
+        sx(946), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        sx(946), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        w - sx(490), sy(10), sx(472), sy(44), sf(23),
 
         c1_x, body_y, c1_w, body_h,
         c1_x + sx(4), body_y + sy(6), lo["c1_list_w"], body_h - sy(12), sb_attr,

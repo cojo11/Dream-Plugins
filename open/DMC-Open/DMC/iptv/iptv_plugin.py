@@ -1731,6 +1731,7 @@ class LineaSeriesScreen(Screen):
 
     def _load_local_recordings(self, focus_col1=True, keep_idx=None):
         self.viewing_rec = True
+        self._tick_clock()
         self._cur_view_is_vod_series = False
         self._cur_raw_vod_items = None
         self.search_filter = ""
@@ -2609,12 +2610,16 @@ class LineaMainScreen(Screen):
         self._cur_view_base_title = ""
         self._cur_raw_vod_items = None
 
-        self["brand"] = Label(i18n.T("app_name") + " v1.20")
+        self["brand"] = Label(i18n.T("app_name") + " v1.23")
+        _lo = ui_skin.main_layout()
+        self._dl_bar_w = _lo["dl_bar_w"]
+        self._dl_bar_h = _lo["dl_bar_h"]
         self["srv_badge"] = Label("")
         self["buf_badge"] = Label("")
+        self["dl_badge"] = Label("")
+        self["dl_bar_bg"] = Label("")
+        self["dl_bar_fg"] = Label("")
         self["clock"] = Label("")
-
-        _lo = ui_skin.main_layout()
         self["cat_list"] = LineaList(_lo["c1_list_w"], ui_skin.sy(52), font_big=22, font_small=17)
         self["col2_title"] = Label(i18n.T("all_channels"))
         self["ch_list"] = LineaList(_lo["c2_list_w"], ui_skin.sy(52), font_big=22, font_small=17)
@@ -2707,11 +2712,21 @@ class LineaMainScreen(Screen):
             self["clock"].setText(time.strftime("%a, %d.%m.%Y  %H:%M:%S"))
         mb = int(speicher.get_settings().get("buffer_mb", 4))
         buf_txt = "RAM-%s: %s" % ("Puffer", ("%d MB" % mb) if mb > 0 else i18n.T("buf_label_direct"))
-        ac = aufnahmen.active_count()
-        if ac > 0:
-            self["buf_badge"].setText("● REC (%d) · %s" % (ac, buf_txt))
+        snap = aufnahmen.top_bar_progress_snapshot()
+        disk_txt = aufnahmen.disk_space_info()[2] if getattr(self, "viewing_rec", False) else ""
+        if snap.get("active"):
+            self["buf_badge"].setText("")
+            self["dl_badge"].setText(i18n.u8(snap["text"]))
+            self["dl_bar_bg"].show()
+            fw = max(4, min(self._dl_bar_w, int(round(self._dl_bar_w * float(snap.get("ratio") or 0.05)))))
+            if self["dl_bar_fg"].instance is not None:
+                self["dl_bar_fg"].instance.resize(eSize(fw, self._dl_bar_h))
+            self["dl_bar_fg"].show()
         else:
-            self["buf_badge"].setText(buf_txt)
+            self["dl_badge"].setText("")
+            self["dl_bar_bg"].hide()
+            self["dl_bar_fg"].hide()
+            self["buf_badge"].setText(i18n.u8(disk_txt) if disk_txt else buf_txt)
         if not self.viewing_rec and not self._cur_view_is_vod_series and int(time.time()) % 60 == 2:
             self._sync_live_row_epg()
 
@@ -2864,6 +2879,7 @@ class LineaMainScreen(Screen):
 
     def _apply_cat(self, cat_idx):
         self.viewing_rec = False
+        self._tick_clock()
         self._cur_view_is_vod_series = False
         self._cur_raw_vod_items = None
         aufnahmen.reset_browse_dir()
@@ -3100,6 +3116,15 @@ class LineaMainScreen(Screen):
         ch = cur["ch"]
         self["epg_chan"].setText(i18n.u8(ch.get("name", "")))
         cat_txt = ch.get("cat_name", "")
+        if ch.get("type") == "local":
+            sz_s = ch.get("size_str") or ""
+            rt_s = ch.get("runtime_str") or ""
+            parts_l = []
+            if sz_s:
+                parts_l.append("Größe: %s" % i18n.to_unicode(sz_s))
+            if rt_s:
+                parts_l.append("Spielzeit: %s" % i18n.to_unicode(rt_s))
+            cat_txt = "  ·  ".join(parts_l) if parts_l else i18n.to_unicode(cat_txt)
         if ch.get("type") in ("vod", "series", "local"):
             wk = speicher.watch_key(ch)
             rsec = speicher.get_resume(wk)
