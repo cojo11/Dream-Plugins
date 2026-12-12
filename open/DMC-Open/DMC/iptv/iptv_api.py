@@ -248,11 +248,11 @@ def parse_m3u(text):
                 cats_order.append(cat_obj)
             cats_map[ck]["items"].append(cur)
             cur = None
+    default_de = GITHUB_EPG_BASE + "epg_de.tsv.gz"
     if not epg_urls:
-        epg_urls = [
-            "https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz",
-            "https://free-epg.de/api/epg/de.xml.gz",
-        ]
+        epg_urls = [default_de]
+    elif default_de not in epg_urls:
+        epg_urls.append(default_de)
     return cats_order, epg_urls
 
 
@@ -380,8 +380,7 @@ def _load_xtream(srv):
 
     out_cats = [c for c in out_cats if c["items"]]
     epg_urls = [
-        "https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz",
-        "https://free-epg.de/api/epg/de.xml.gz",
+        GITHUB_EPG_BASE + "epg_de.tsv.gz",
     ]
     return out_cats, epg_urls
 
@@ -389,7 +388,22 @@ def _load_xtream(srv):
 _PLAYLIST_CACHE = {}  # srv_id -> (ts, cats, epg_urls)
 _EPG_URL_CACHE = {}   # url -> (ts, by_id, by_name, by_cc)
 
+GITHUB_EPG_BASE = "https://raw.githubusercontent.com/cojo11/epg/data/"
+
 COUNTRY_EPG_URLS = {
+    "AT": [GITHUB_EPG_BASE + "epg_at.tsv.gz"],
+    "CH": [GITHUB_EPG_BASE + "epg_ch.tsv.gz"],
+    "NL": [GITHUB_EPG_BASE + "epg_nl.tsv.gz"],
+    "BE": [GITHUB_EPG_BASE + "epg_be.tsv.gz"],
+    "TR": [GITHUB_EPG_BASE + "epg_tr.tsv.gz"],
+}
+
+FALLBACK_EPG_URLS = {
+    "DE": [
+        "https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz",
+        "https://github.com/matthuisman/i.mjh.nz/raw/master/SamsungTVPlus/de.xml.gz",
+        "https://github.com/matthuisman/i.mjh.nz/raw/master/PlutoTV/de.xml.gz",
+    ],
     "AT": ["https://epgshare01.online/epgshare01/epg_ripper_AT1.xml.gz"],
     "CH": ["https://epgshare01.online/epgshare01/epg_ripper_CH1.xml.gz"],
     "NL": ["https://epgshare01.online/epgshare01/epg_ripper_NL1.xml.gz"],
@@ -544,14 +558,30 @@ def load_series_episodes(srv, series_id):
 # ---------------------------------------------------------------- EPG Engine
 _EPG_ALIASES = {
     "skycinemaspecial": ("skycinemahighlights", "skycinemablockbuster"),
-    "skycinemapremieren24": ("skycinemahighlights", "skycinemablockbuster"),
+    "skycinemapremieren24": ("skycinemapremiere", "skycinemahighlights", "skycinemablockbuster"),
+    "skycinemapremierenplus24": ("skycinemapremiere", "skycinemahighlights"),
+    "skycinemapremiereplus24": ("skycinemapremiere", "skycinemahighlights"),
+    "skypremierenplus24": ("skycinemapremiere", "skycinemahighlights"),
+    "skypremiereplus24": ("skycinemapremiere", "skycinemahighlights"),
+    "skypremieren24": ("skycinemapremiere", "skycinemahighlights"),
     "skycinemapremieren": ("skycinemapremiere",),
     "skycinemapremiere": ("skycinemapremieren",),
+    "skypremieren": ("skycinemapremiere",),
+    "skypremiere": ("skycinemapremiere",),
     "skycinemablockbuster": ("skycinemahighlights",),
     "skycinemahighlights": ("skycinemablockbuster",),
+    "skycinemabestof": ("skycinemahighlights", "skycinemablockbuster"),
+    "skycinemahits": ("skycinemahighlights", "skycinemablockbuster"),
     "skycinemafeelgood": ("skycinemafamily",),
     "skycinemafamily": ("skycinemafeelgood",),
+    "skycinemafun": ("skycinemafamily", "skycomedy"),
+    "skycinemacomedy": ("skycinemafamily", "skycomedy"),
+    "skycinemathriller": ("skycinemaaction",),
+    "skycinemaklassiker": ("skycinemaclassics",),
+    "skycinemanostalgie": ("skycinemaclassics",),
     "skycinema": ("skycinemapremiere", "skycinemapremieren"),
+    "sky1": ("skyone",),
+    "skyone": ("sky1",),
     "skycomedyhd": ("skycinemafun", "skycomedy"),
     "skycrimehd": ("skycrime",),
     "skyshowcasehd": ("skyshowcase",),
@@ -561,13 +591,33 @@ _EPG_ALIASES = {
     "warnerfilm": ("warnertvfilm", "tntfilm"),
     "warnercomedy": ("warnertvcomedy", "tntcomedy"),
     "warnerserie": ("warnertvserie", "tntserie"),
-    "tntfilm": ("warnertvfilm",),
-    "tntcomedy": ("warnertvcomedy",),
+    "warnertvfilm": ("warnerfilm", "tntfilm"),
+    "warnertvcomedy": ("warnercomedy", "tntcomedy"),
+    "warnertvserie": ("warnerserie", "tntserie"),
+    "tntfilm": ("warnertvfilm", "warnerfilm"),
+    "tntcomedy": ("warnertvcomedy", "warnercomedy"),
     "tntserie": ("warnertvserie", "warnerserie"),
     "romance": ("romancetv",),
+    "romancetv": ("romance",),
+    "kinowelt": ("kinowelttv",),
+    "kinowelttv": ("kinowelt",),
+    "history": ("thehistorychannel", "historychannel"),
+    "historychannel": ("thehistorychannel", "history"),
+    "thehistorychannel": ("history", "historychannel"),
+    "nationalgeographic": ("natgeo", "nationalgeographicchannel"),
+    "natgeo": ("nationalgeographic",),
+    "nationalgeographicwild": ("natgeowild",),
+    "natgeowild": ("nationalgeographicwild",),
+    "discoverychannel": ("discovery",),
+    "discovery": ("discoverychannel",),
+    "crimeundinvestigation": ("crimeplusinvestigation",),
+    "crimeinvestigation": ("crimeplusinvestigation",),
+    "crimeplusinvestigation": ("crimeundinvestigation", "crimeinvestigation"),
     "13thstreet": ("13thstreetuniversal",),
     "13thstreetuniversal": ("13thstreet",),
-    "anixeserie": ("anixe", "anixe+"),
+    "anixeserie": ("anixe", "anixeplus"),
+    "ard": ("daserste",),
+    "daserste": ("ard",),
     "rtl2": ("rtlzwei", "rtlii"),
     "rtlii": ("rtlzwei", "rtl2"),
     "rtlzwei": ("rtl2", "rtlii"),
@@ -583,10 +633,13 @@ _EPG_ALIASES = {
     "kabeleinsclassic": ("kabeleinsclassics",),
     "kabeleinsclassics": ("kabel1classics", "kabeleinsclassic"),
     "kabel1doku": ("kabeleinsdoku",),
+    "kabeleinsdoku": ("kabel1doku",),
     "rtlnitro": ("nitro",),
     "nitro": ("rtlnitro",),
     "rtlsuper": ("superrtl",),
     "superrtl": ("rtlsuper",),
+    "rtlplus": ("rtlup",),
+    "rtlup": ("rtlplus",),
     "orf1": ("orfeins",),
     "orfeins": ("orf1",),
     "srf1": ("sf1",),
@@ -605,6 +658,41 @@ _EPG_ALIASES = {
 }
 
 
+def _expand_cand_keys(*base_keys):
+    cand = []
+    for ck in base_keys:
+        if not ck:
+            continue
+        if ck not in cand:
+            cand.append(ck)
+        for ak in _EPG_ALIASES.get(ck, ()):
+            if ak and ak not in cand:
+                cand.append(ak)
+        if "skybundesliga" in ck:
+            sb = ck.replace("skybundesliga", "skysportbundesliga")
+            if sb not in cand:
+                cand.append(sb)
+        elif "skysportbundesliga" in ck:
+            sb = ck.replace("skysportbundesliga", "skybundesliga")
+            if sb not in cand:
+                cand.append(sb)
+        for pfx, reg_k in (
+            ("wdr", "wdr"),
+            ("ndr", "ndr"),
+            ("mdr", "mdr"),
+            ("rbb", "rbb"),
+            ("swr", "swrsr"),
+            ("srfernsehen", "swrsr"),
+            ("brfernsehen", "br"),
+            ("brsued", "br"),
+            ("brnord", "br"),
+            ("hrfernsehen", "hr"),
+        ):
+            if ck.startswith(pfx) and reg_k not in cand:
+                cand.append(reg_k)
+    return cand
+
+
 def _unescape_html(txt):
     if not txt:
         return ""
@@ -619,14 +707,18 @@ def _unescape_html(txt):
 
 
 _TR_MAP = {
+    ord(u"\u0130"): u"i",
     ord(u"\u0131"): u"i",
     ord(u"\u0307"): None,
     ord(u"\u011f"): u"g",
     ord(u"\u015f"): u"s",
-    ord(u"\xf6"): u"o",
-    ord(u"\xfc"): u"u",
+    ord(u"\xe4"): u"ae",
+    ord(u"\xf6"): u"oe",
+    ord(u"\xfc"): u"ue",
+    ord(u"\xdf"): u"ss",
     ord(u"\xe7"): u"c",
 }
+_FAST_SUFFIX_RE = re.compile(r"(?i)\s*(?:-\s*rakuten\s*tv|powered\s+by\s+myspass|x\s+pluto\s*tv)\s*$")
 
 
 def _url_cc(u):
@@ -692,25 +784,17 @@ def _norm_chan(name):
         return ""
     s = name
     try:
-        if isinstance(s, str):
+        if isinstance(s, bytes):
             s = s.decode("utf-8", "ignore")
-        s = s.lower().strip().translate(_TR_MAP)
+        s = _FAST_SUFFIX_RE.sub("", s.strip())
+        s = s.replace(u"\u0130", u"i").lower().strip().translate(_TR_MAP)
     except Exception:
         s = (name or "").lower().strip()
     s = re.sub(r"^(de|at|ch|swiss|austria|tr|uk|us|fr|es|pt|nl|pl|be|it|gr)\s*[:|\-]\s*", "", s).strip()
-    s = re.sub(r"\([^)]*\)", "", s).strip()
+    s = re.sub(r"\([^)]*\)", " ", s).strip()
     s = re.sub(r"\.(de|at|ch|uk|tv|fr|tr|es|pt|nl|be)$", "", s).strip()
-    s = s.replace("+", "plus")
-    changed = True
-    while changed:
-        changed = False
-        for suf in (
-            " uhd", " fhd", " hd", " sd", " 4k", " hevc", " raw", " h.265", " h265",
-            " austria", " schweiz", " suisse", " at", " ch", " de", " nl", " be", " tr",
-        ):
-            if s.endswith(suf):
-                s = s[:-len(suf)].strip()
-                changed = True
+    s = s.replace("+", " plus ").replace("&", " und ")
+    s = re.sub(r"\b(uhd|fhd|hd|sd|4k|hevc|raw|h265|vip|backup|austria|schweiz|suisse|swiss|at|ch|de|nl|be|tr)\b", " ", s)
     return str(re.sub(r"[^a-z0-9]+", "", s))
 
 
@@ -809,9 +893,9 @@ def _prune_epg_tmp():
                         pass
                 else:
                     entries.append((mt, fp))
-        if len(entries) > 6:
+        if len(entries) > 8:
             entries.sort(key=lambda x: x[0])
-            for _mt, fp in entries[:-6]:
+            for _mt, fp in entries[:-8]:
                 try:
                     os.remove(fp)
                 except Exception:
@@ -824,7 +908,8 @@ def _fetch_xmltv_path(url):
     _ensure_epg_dir()
     _prune_epg_tmp()
     key = hashlib.md5(i18n.as_bytes(url)).hexdigest()
-    cache_path = os.path.join(EPG_DIR, key + ".xml.gz")
+    ext = ".tsv.gz" if (url or "").lower().split("?")[0].endswith(".tsv.gz") else ".xml.gz"
+    cache_path = os.path.join(EPG_DIR, key + ext)
     if os.path.exists(cache_path):
         age = time.time() - os.path.getmtime(cache_path)
         if age < 6 * 3600 and os.path.getsize(cache_path) > 128:
@@ -841,6 +926,83 @@ def _fetch_xmltv_path(url):
         except Exception:
             pass
     return cache_path if os.path.exists(cache_path) else ""
+
+
+def _parse_tsv_epg_file(cpath, url_cc, min_t, max_t, cancel_fn):
+    """Liest vorverarbeitete 7-Spalten-TSV.GZ EPG-Dateien (cojo11/epg) in <0.2s ohne XML-Overhead."""
+    new_id = {}
+    new_name = {}
+    new_cc = {}
+    cc_owner = {}
+    key_cache = {}
+    f = None
+    try:
+        f = gzip.GzipFile(cpath, "rb") if cpath.endswith(".gz") else open(cpath, "rb")
+        raw = f.read()
+    finally:
+        if f is not None:
+            try:
+                f.close()
+            except Exception:
+                pass
+    if not raw:
+        return new_id, new_name, new_cc
+
+    text = raw.decode("utf-8", "replace")
+    for idx, line in enumerate(text.splitlines()):
+        if (idx & 4095) == 4095 and cancel_fn():
+            break
+        if not line:
+            continue
+        parts = line.split("\t", 6)
+        if len(parts) < 6:
+            continue
+        try:
+            st = int(parts[3]) // 1000
+            sp = int(parts[4]) // 1000
+        except Exception:
+            continue
+        if sp < min_t or st > max_t:
+            continue
+        title = _unescape_html(parts[5].strip())
+        if not title:
+            continue
+        desc = _unescape_html(parts[6].strip()) if len(parts) > 6 else ""
+        cc = (parts[0].strip().upper() or url_cc)
+        raw_nkey = parts[1].strip()
+        cid = parts[2].strip().lower()
+        if not cid and not raw_nkey:
+            continue
+        row = (st, sp, title, desc)
+        if cid:
+            new_id.setdefault(cid, []).append(row)
+        kc = (raw_nkey, cid)
+        nms = key_cache.get(kc)
+        if nms is None:
+            nms = []
+            if raw_nkey:
+                k1 = str(re.sub(r"[^a-z0-9]+", "", raw_nkey.lower()))
+                if k1:
+                    nms.append(k1)
+                    k2 = k1.replace("ae", "a").replace("oe", "o").replace("ue", "u")
+                    if k2 and k2 not in nms:
+                        nms.append(k2)
+            if cid:
+                kc_id = _norm_chan(cid)
+                if kc_id and kc_id not in nms:
+                    nms.append(kc_id)
+            key_cache[kc] = nms
+        owner_tag = cid or raw_nkey
+        for nm in nms:
+            new_name.setdefault(nm, []).append(row)
+            cck = (cc, nm)
+            own = cc_owner.get(cck)
+            if own is None:
+                cc_owner[cck] = owner_tag
+                own = owner_tag
+            if own == owner_tag:
+                new_cc.setdefault(cck, []).append(row)
+    return new_id, new_name, new_cc
 
 
 class EpgStore(object):
@@ -892,7 +1054,13 @@ class EpgStore(object):
             max_t = now + 18 * 3600
             end_ev = b"end" if i18n.PY2 else "end"
 
-            for idx_u, u in enumerate(urls[:10]):
+            queue = list(urls[:12])
+            seen_urls = set(queue)
+            idx_u = 0
+            while idx_u < len(queue):
+                u = queue[idx_u]
+                cur_idx = idx_u
+                idx_u += 1
                 if my_gen != self._gen:
                     return
                 cached = _EPG_URL_CACHE.get(u)
@@ -900,7 +1068,7 @@ class EpgStore(object):
                     with self.lock:
                         if my_gen != self._gen:
                             return
-                        if idx_u == 0:
+                        if cur_idx == 0:
                             self.by_id.update(cached[1])
                             self.by_name.update(cached[2])
                             if len(cached) > 3:
@@ -924,65 +1092,71 @@ class EpgStore(object):
                 new_id = {}
                 new_name = {}
                 new_cc = {}
-                cc_owner = {}
-                id_to_names = {}
-                id_to_cc = {}
                 url_cc = _url_cc(u)
+                is_tsv = u.lower().split("?")[0].endswith(".tsv.gz")
                 f = None
                 try:
                     cpath = _fetch_xmltv_path(u)
-                    if my_gen != self._gen or not cpath:
-                        continue
-                    f = gzip.GzipFile(cpath, "rb") if cpath.endswith(".gz") else open(cpath, "rb")
-                    ctx = ET.iterparse(f, events=(end_ev,))
-                    cnt = 0
-                    for _, elem in ctx:
-                        cnt += 1
-                        if cnt % 6000 == 0:
-                            if my_gen != self._gen:
-                                break
-                            time.sleep(0.002)
-                        tag = elem.tag
-                        if tag == "channel":
-                            cid = (elem.attrib.get("id") or "").lower().strip()
-                            if cid:
-                                id_to_cc[cid] = _cid_cc(cid, url_cc)
-                                nms = id_to_names.setdefault(cid, [])
-                                nc = _norm_chan(cid)
-                                if nc and nc not in nms:
-                                    nms.append(nc)
-                                for dn in elem.findall("display-name"):
-                                    txt = _norm_chan(dn.text or "")
-                                    if txt and txt not in nms:
-                                        nms.append(txt)
-                            elem.clear()
-                        elif tag == "programme":
-                            st = _parse_xmltv_ts(elem.attrib.get("start"))
-                            sp = _parse_xmltv_ts(elem.attrib.get("stop"))
-                            if st and sp and sp >= min_t and st <= max_t:
-                                cid = (elem.attrib.get("channel") or "").lower().strip()
-                                t_el = elem.find("title")
-                                d_el = elem.find("desc")
-                                title = _unescape_html((t_el.text or "").strip()) if t_el is not None else ""
-                                desc = _unescape_html((d_el.text or "").strip()) if d_el is not None else ""
-                                if cid and title:
-                                    row = (st, sp, title, desc)
-                                    new_id.setdefault(cid, []).append(row)
-                                    cc = id_to_cc.get(cid) or _cid_cc(cid, url_cc)
-                                    nms = id_to_names.get(cid)
-                                    if not nms:
-                                        nc = _norm_chan(cid)
-                                        nms = [nc] if nc else []
-                                    for nm in nms:
-                                        new_name.setdefault(nm, []).append(row)
-                                        cck = (cc, nm)
-                                        own = cc_owner.get(cck)
-                                        if own is None:
-                                            cc_owner[cck] = cid
-                                            own = cid
-                                        if own == cid:
-                                            new_cc.setdefault(cck, []).append(row)
-                            elem.clear()
+                    if my_gen != self._gen:
+                        return
+                    if cpath and is_tsv:
+                        new_id, new_name, new_cc = _parse_tsv_epg_file(
+                            cpath, url_cc, min_t, max_t, lambda: my_gen != self._gen
+                        )
+                    elif cpath:
+                        cc_owner = {}
+                        id_to_names = {}
+                        id_to_cc = {}
+                        f = gzip.GzipFile(cpath, "rb") if cpath.endswith(".gz") else open(cpath, "rb")
+                        ctx = ET.iterparse(f, events=(end_ev,))
+                        cnt = 0
+                        for _, elem in ctx:
+                            cnt += 1
+                            if cnt % 6000 == 0:
+                                if my_gen != self._gen:
+                                    break
+                                time.sleep(0.002)
+                            tag = elem.tag
+                            if tag == "channel":
+                                cid = (elem.attrib.get("id") or "").lower().strip()
+                                if cid:
+                                    id_to_cc[cid] = _cid_cc(cid, url_cc)
+                                    nms = id_to_names.setdefault(cid, [])
+                                    nc = _norm_chan(cid)
+                                    if nc and nc not in nms:
+                                        nms.append(nc)
+                                    for dn in elem.findall("display-name"):
+                                        txt = _norm_chan(dn.text or "")
+                                        if txt and txt not in nms:
+                                            nms.append(txt)
+                                elem.clear()
+                            elif tag == "programme":
+                                st = _parse_xmltv_ts(elem.attrib.get("start"))
+                                sp = _parse_xmltv_ts(elem.attrib.get("stop"))
+                                if st and sp and sp >= min_t and st <= max_t:
+                                    cid = (elem.attrib.get("channel") or "").lower().strip()
+                                    t_el = elem.find("title")
+                                    d_el = elem.find("desc")
+                                    title = _unescape_html((t_el.text or "").strip()) if t_el is not None else ""
+                                    desc = _unescape_html((d_el.text or "").strip()) if d_el is not None else ""
+                                    if cid and title:
+                                        row = (st, sp, title, desc)
+                                        new_id.setdefault(cid, []).append(row)
+                                        cc = id_to_cc.get(cid) or _cid_cc(cid, url_cc)
+                                        nms = id_to_names.get(cid)
+                                        if not nms:
+                                            nc = _norm_chan(cid)
+                                            nms = [nc] if nc else []
+                                        for nm in nms:
+                                            new_name.setdefault(nm, []).append(row)
+                                            cck = (cc, nm)
+                                            own = cc_owner.get(cck)
+                                            if own is None:
+                                                cc_owner[cck] = cid
+                                                own = cid
+                                            if own == cid:
+                                                new_cc.setdefault(cck, []).append(row)
+                                elem.clear()
                 except Exception:
                     pass
                 finally:
@@ -995,21 +1169,30 @@ class EpgStore(object):
                 if my_gen != self._gen:
                     return
 
+                if not (new_id or new_name):
+                    if u.startswith(GITHUB_EPG_BASE):
+                        for fb in FALLBACK_EPG_URLS.get(url_cc, ()):
+                            if fb not in seen_urls:
+                                seen_urls.add(fb)
+                                queue.append(fb)
+                    continue
+
                 for k in new_id:
                     new_id[k].sort(key=lambda r: r[0])
                 for k in new_name:
                     new_name[k].sort(key=lambda r: r[0])
+                for k in new_cc:
+                    new_cc[k].sort(key=lambda r: r[0])
 
-                if new_id or new_name:
-                    _EPG_URL_CACHE[u] = (time.time(), new_id, new_name, new_cc)
-                    if len(_EPG_URL_CACHE) > 10:
-                        oldest = sorted(_EPG_URL_CACHE.items(), key=lambda kv: kv[1][0])[0][0]
-                        _EPG_URL_CACHE.pop(oldest, None)
+                _EPG_URL_CACHE[u] = (time.time(), new_id, new_name, new_cc)
+                if len(_EPG_URL_CACHE) > 10:
+                    oldest = sorted(_EPG_URL_CACHE.items(), key=lambda kv: kv[1][0])[0][0]
+                    _EPG_URL_CACHE.pop(oldest, None)
 
                 with self.lock:
                     if my_gen != self._gen:
                         return
-                    if idx_u == 0:
+                    if cur_idx == 0 and not self.by_id and not self.by_name:
                         self.by_id.update(new_id)
                         self.by_name.update(new_name)
                         self.by_cc.update(new_cc)
@@ -1059,13 +1242,7 @@ class EpgStore(object):
                 rows = cached
 
         # Fallback 1: Schwester-Streams (z. B. Blockbuster SD/HD -> FHD, Cinema Special -> Blockbuster) via Live-EPG
-        cand_keys = []
-        for ck in (nkey, n_eid):
-            if ck and ck not in cand_keys:
-                cand_keys.append(ck)
-            for ak in _EPG_ALIASES.get(ck, ()):
-                if ak not in cand_keys:
-                    cand_keys.append(ak)
+        cand_keys = _expand_cand_keys(nkey, n_eid)
 
         if not rows and is_xtream:
             with self.lock:
@@ -1140,13 +1317,7 @@ class EpgStore(object):
             eid = (ch.get("epg_id") or "").lower().strip()
             n_eid = _norm_chan(eid)
             nkey = _norm_chan(ch.get("name") or "")
-            cand_keys = []
-            for ck in (nkey, n_eid):
-                if ck and ck not in cand_keys:
-                    cand_keys.append(ck)
-                for ak in _EPG_ALIASES.get(ck, ()):
-                    if ak not in cand_keys:
-                        cand_keys.append(ak)
+            cand_keys = _expand_cand_keys(nkey, n_eid)
             ch_cc = _chan_cc(ch)
             ek = (eid, n_eid, nkey, cand_keys, ch_cc)
             ch["_epg_k"] = ek
