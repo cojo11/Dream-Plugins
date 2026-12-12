@@ -1,0 +1,5 @@
+{
+  "version": "3.8",
+  "apk_url": "https://github.com/cojo11/Dream-Plugins/raw/main/android/DMC-TV-v3.8.apk",
+  "changelog": "• GitHub-Cloud-EPG als Hauptquelle (DE, AT, CH, NL, BE & TR): 100 % echte Live-Sendezeiten & volle deutsche Beschreibungen in 0 ms aus dem RAM (Anbieter-EPG bleibt Fallback fuer weitere Sprachen)\n• Inkl. aller Neuerungen aus v3.7 (Kasten-Sidebar, gebuendeltes Meins, Sport, Podcasts & Hoerbuecher sowie strikter 1-Connection-IPTV-Schutz)"
+}
