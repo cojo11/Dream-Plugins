@@ -419,8 +419,9 @@ def build_text_info_skin():
     )
 
 
-def make_row_entry(obj, text, width, height, is_header=False, active=False, focused=False):
+def make_row_entry(obj, text, width, height, is_header=False, active=False, focused=False, sub_text="", main_px=0, is_chan=False):
     txt = mc_store.u8(text)
+    sub = mc_store.u8(sub_text) if sub_text else ""
     if is_header:
         return [
             obj,
@@ -437,21 +438,59 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
             ),
         ]
 
+    col_sel_blue = 0x0052ACFF
     if focused:
-        col = COL_TEXT
+        col = col_sel_blue if is_chan else COL_TEXT
+        sub_col = col_sel_blue
         back = COL_ROW_SEL
         b_col = COL_BORDER_ACCENT
         b_w = max(1, sx(1))
     elif active:
         col = COL_GOLD
+        sub_col = COL_TEXT
         back = COL_ROW_ACT
         b_col = COL_CARD
         b_w = 0
     else:
-        col = COL_TEXT
+        col = COL_GOLD if is_chan else COL_TEXT
+        sub_col = COL_TEXT
         back = COL_CARD
         b_col = COL_CARD
         b_w = 0
+
+    if sub and main_px > 0:
+        sub_x = sx(2) + int(main_px) + sx(12)
+        sub_w = width - sub_x - sx(8)
+        if sub_w >= sx(55):
+            return [
+                obj,
+                MultiContentEntryText(
+                    pos=(sx(2), sy(1)),
+                    size=(width - sx(4), height - sy(2)),
+                    font=0,
+                    flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
+                    text="  " + txt,
+                    color=col,
+                    color_sel=col,
+                    backcolor=back,
+                    backcolor_sel=back,
+                    border_width=b_w,
+                    border_color=b_col,
+                ),
+                MultiContentEntryText(
+                    pos=(sub_x, sy(2)),
+                    size=(sub_w, height - sy(4)),
+                    font=0,
+                    flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
+                    text=sub,
+                    color=sub_col,
+                    color_sel=sub_col,
+                    backcolor=back,
+                    backcolor_sel=back,
+                ),
+            ]
+    elif sub:
+        txt = txt + "  " + sub
 
     return [
         obj,

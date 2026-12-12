@@ -1,5 +1,5 @@
 {
-  "version": "3.4",
-  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_3.4_all.ipk",
-  "changelog": "• VOD- & Serien-Sortierung im IPTV (auf der GRÜN-Taste & in den Einstellungen): 1-Klick-Umschalten zwischen „Hinzugefügt (Neueste zuerst)“, „Alphabetisch (A–Z)“, „Z–A“ und „Server-Standard“\n• Neue Gesamtübersichten „★ Alle Filme“ & „★ Alle Serien“ für alle Neuerscheinungen auf einen Blick"
+  "version": "3.5",
+  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_3.5_all.ipk",
+  "changelog": "• Laufende Sendung direkt hinter dem Sendernamen: Sendername in Gold + „(Laufende Sendung)“ in Weiß in IPTV-Live-TV, QuickZap & Gratis Live-TV\n• Fester Pluginname „DMC“ + neues randloses 150x60 Banner-Logo: Verschwindet bei Updates nicht mehr aus Hotkey- & Panel-Menüs\n• Volle Standby-Unterstützung bei geöffnetem DMC: Sofortiger Stream-Stopp im Standby & lautlose Timer-Aufnahmen im Hintergrund"
 }

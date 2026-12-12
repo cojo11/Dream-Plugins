@@ -10,6 +10,7 @@ import threading
 import time
 
 from enigma import (
+    eLabel,
     eListboxPythonMultiContent,
     ePicLoad,
     eServiceReference,
@@ -61,6 +62,20 @@ from .yt import yt_api, yt_plugin
 
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 mc_store.ensure_keymap_loaded()
+
+
+def _stop_all_dmc_streams():
+    try:
+        iptv_puffer.stop_all()
+    except Exception:
+        pass
+    try:
+        yt_api.PROXY.stop_active_streams()
+    except Exception:
+        pass
+
+
+mc_store.register_stop_streams_cb(_stop_all_dmc_streams)
 
 
 def show_radio_mvi():
@@ -435,24 +450,67 @@ class MCList(MenuList):
         MenuList.__init__(self, [], enableWrapAround=False, content=eListboxPythonMultiContent)
         self._w = int(width)
         self._row_h = int(row_h)
+        self._font_big_px = mc_skin.sf(font_big)
+        self._text_meas = None
+        self._w_cache = {}
         self._raw = []
         self._focused = False
         self._active_idx = -1
         self._last_sel = 0
-        self.l.setFont(0, gFont("Regular", mc_skin.sf(font_big)))
+        self.l.setFont(0, gFont("Regular", self._font_big_px))
         self.l.setFont(1, gFont("Regular", mc_skin.sf(font_small)))
         self.l.setItemHeight(self._row_h)
         self.onSelectionChanged.append(self._on_sel_change)
 
+    def postWidgetCreate(self, instance):
+        MenuList.postWidgetCreate(self, instance)
+        try:
+            self._text_meas = eLabel(instance)
+            self._text_meas.resize(eSize(self._w * 2, self._row_h))
+            if hasattr(self._text_meas, "setNoWrap"):
+                self._text_meas.setNoWrap(1)
+            self._text_meas.setFont(gFont("Regular", self._font_big_px))
+            self._text_meas.hide()
+        except Exception:
+            self._text_meas = None
+
+    def _measure_px(self, txt):
+        s = mc_store.u8(txt)
+        if not s:
+            return 0
+        cached = self._w_cache.get(s)
+        if cached is not None:
+            return cached
+        if self._text_meas is not None:
+            try:
+                self._text_meas.setText("  " + s)
+                px = int(self._text_meas.calculateSize().width())
+                if px > 0:
+                    if len(self._w_cache) > 4000:
+                        self._w_cache.clear()
+                    self._w_cache[s] = px
+                    return px
+            except Exception:
+                pass
+        u_s = mc_store.to_unicode(s)
+        return int((len(u_s) + 2) * self._font_big_px * 0.52)
+
     def _build(self, idx, item):
         is_cur = (idx == self._last_sel)
-        lbl = item.get("label", "") if isinstance(item, dict) else item
-        is_hdr = isinstance(item, dict) and bool(item.get("is_header"))
+        is_dict = isinstance(item, dict)
+        lbl = item.get("label", "") if is_dict else item
+        is_hdr = is_dict and bool(item.get("is_header"))
+        is_chan = is_dict and bool(item.get("is_chan"))
+        sub_txt = item.get("sub_txt", "") if is_chan else ""
+        main_px = self._measure_px(lbl) if (is_chan and sub_txt) else 0
         return mc_skin.make_row_entry(
             item, lbl, self._w, self._row_h,
             is_header=is_hdr,
             active=(idx == self._active_idx),
             focused=(self._focused and is_cur),
+            sub_text=sub_txt,
+            main_px=main_px,
+            is_chan=is_chan,
         )
 
     def set_items(self, raw_items, keep_index=0):
@@ -543,6 +601,7 @@ class LineaMCPlayerScreen(
     InfoBarSubtitleSupport,
     InfoBarNotifications,
 ):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
     _OSD_WIDGETS = (
         "bar_top_bg", "bar_bg", "bar_line", "picon_bg", "player_logo", "sep1", "sep2", "sep3",
         "ch_name", "ch_res", "portal_info", "sub_badge", "dl_info",
@@ -665,6 +724,8 @@ class LineaMCPlayerScreen(
         self._smart_sess = None
         self._mc_slot_id = None
         self._last_switch_ts = 0.0
+        self._stopped_for_standby = False
+        mc_store.register_active_player(self)
 
     def _on_ready(self):
         self.tick_timer.start(1000, False)
@@ -896,6 +957,8 @@ class LineaMCPlayerScreen(
             pass
 
     def _tick(self):
+        if mc_store.is_in_standby() or getattr(self, "_stopped_for_standby", False):
+            return
         lt = time.localtime()
         _wd = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
         self["clock"].setText(time.strftime("%H:%M", lt))
@@ -1136,6 +1199,8 @@ class LineaMCPlayerScreen(
         self._on_eof()
 
     def _on_eof(self):
+        if mc_store.is_in_standby() or getattr(self, "_stopped_for_standby", False):
+            return
         if self._smart_sess and self._smart_sess.should_fallback_on_eof(self._last_pos):
             if self._switch_smart_player_auto("EOF"):
                 return
@@ -1230,7 +1295,27 @@ class LineaMCPlayerScreen(
         self._save_cur_pos(force=True)
         self.close()
 
+    def _on_enter_standby(self):
+        self._stopped_for_standby = True
+        self._save_cur_pos(force=True)
+        try:
+            self.hide_timer.stop()
+            self.tick_timer.stop()
+            self.radio_mvi_timer.stop()
+        except Exception:
+            pass
+        try:
+            if self._mc_slot_id:
+                iptv_puffer.stop_slot(self._mc_slot_id)
+                self._mc_slot_id = None
+            iptv_puffer.stop_all()
+            yt_api.PROXY.stop_active_streams()
+            self.session.nav.stopService()
+        except Exception:
+            pass
+
     def _cleanup(self):
+        mc_store.unregister_active_player(self)
         self._save_cur_pos(force=True)
         try:
             self.hide_timer.stop()
@@ -1244,7 +1329,7 @@ class LineaMCPlayerScreen(
                 self._mc_slot_id = None
             self.session.nav.stopService()
             yt_api.PROXY.stop_active_streams()
-            if self.prev_service:
+            if self.prev_service and not mc_store.is_in_standby():
                 self.session.nav.playService(self.prev_service)
         except Exception:
             pass
@@ -1257,6 +1342,8 @@ class LineaMCPlayerScreen(
 
 # ================================================================ Detail-Dialog (INFO)
 class LineaMCDetailScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, item, on_dl_cb=None):
         self.skin = mc_skin.build_detail_skin()
         Screen.__init__(self, session)
@@ -1380,6 +1467,8 @@ class LineaMCDetailScreen(Screen):
 
 # ================================================================ Kategorien ein-/ausblenden
 class DMCCatFilterScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, all_cats, on_save_cb=None):
         self.skin = iptv_ui_skin.build_list_skin("DMCCatFilterScreen")
         Screen.__init__(self, session)
@@ -1468,6 +1557,8 @@ class DMCCatFilterScreen(Screen):
 
 # ================================================================ DMC Einstellungen (MENÜ-Taste)
 class DMCSettingsScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, main_scr=None, sel_movie=None, in_movies=False):
         self.skin = iptv_ui_skin.build_list_skin("DMCSettingsScreen")
         Screen.__init__(self, session)
@@ -1789,6 +1880,8 @@ class DMCSettingsScreen(Screen):
 
 # ================================================================ Hilfe / Changelog / Über DMC (About)
 class DMCTextInfoScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, start_tab="about", edition="open"):
         self.skin = mc_skin.build_text_info_skin()
         Screen.__init__(self, session)
@@ -1877,6 +1970,10 @@ class DMCTextInfoScreen(Screen):
         elif tab == "changelog":
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
+                "VERSION 3.5\n"
+                "• Laufende Sendung direkt hinter dem Sendernamen: In IPTV-Live-TV, Schnell-Senderliste & Gratis Live-TV wird der Sendername in Gold und dahinter „(Laufende Sendung)“ in Weiß angezeigt (inkl. Live-EPG-Nachladen)\n"
+                "• Fester Pluginname „DMC“ + neues großes Kachel-Logo: Verschwindet bei Updates nicht mehr aus Hotkey-/Panel-Menüs und wird ohne abgeschnittene Schrift sauber dargestellt\n"
+                "• Volle Standby-Unterstützung bei geöffnetem DMC: Box geht jederzeit direkt in den Standby, laufende Streams werden sofort gestoppt und geplante Timer starten lautlos im Hintergrund, ohne TV oder Box einzuschalten\n\n"
                 "VERSION 3.4\n"
                 "• VOD- & Serien-Sortierung im IPTV (auf der GRÜN-Taste & in den Einstellungen): Direktes Umschalten zwischen „Hinzugefügt (Neueste zuerst)“, „Alphabetisch (A–Z)“, „Z–A“ und „Server-Standard“ – inkl. Gesamtübersicht „★ Alle Filme“ & „★ Alle Serien“\n\n"
                 "VERSION 3.3\n"
@@ -1938,7 +2035,10 @@ class DMCTextInfoScreen(Screen):
 
 # ================================================================ Hauptscreen
 class LineaMCMainScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session):
+        mc_store.ensure_standby_hook()
         self.skin = mc_skin.build_main_skin()
         Screen.__init__(self, session)
         lo = mc_skin.main_layout()
@@ -2269,7 +2369,20 @@ class LineaMCMainScreen(Screen):
                 rsec = res_map.get(k, 0)
                 if rsec >= 15:
                     pref += "▶ %s · " % mc_store.u8(mc_store.fmt_sec(rsec))
-            rows.append({"label": mc_store.u8(pref) + mc_store.u8(it.get("name") or ""), "it": it})
+            if it.get("is_live") and not it.get("is_audio") and it.get("ch_name"):
+                ch_nm = mc_store.u8(it["ch_name"]).rstrip()
+                base_nm = mc_store.u8(pref) + ch_nm
+                epg_n = mc_store.u8(it.get("epg_now") or "").strip()
+                if epg_n == ch_nm:
+                    epg_n = ""
+                rows.append({
+                    "label": base_nm,
+                    "sub_txt": ("(%s)" % epg_n) if epg_n else "",
+                    "is_chan": True,
+                    "it": it,
+                })
+            else:
+                rows.append({"label": mc_store.u8(pref) + mc_store.u8(it.get("name") or ""), "it": it})
         self["item_list"].set_items(rows, keep_index=max(0, keep_idx))
 
     def _schedule_detail(self):
@@ -2401,7 +2514,7 @@ class LineaMCMainScreen(Screen):
                 sub, u, err = None, "", str(e)
 
             def done():
-                if my_seq != self._load_seq:
+                if my_seq != self._load_seq or mc_store.is_in_standby():
                     return
                 if err or (not u and not sub):
                     self["col2_title"].setText(prev_col2)
@@ -2440,7 +2553,7 @@ class LineaMCMainScreen(Screen):
                 res, err = [], str(e)
 
             def done():
-                if my_seq != self._load_seq:
+                if my_seq != self._load_seq or mc_store.is_in_standby():
                     return
                 if err:
                     self.press_back()
@@ -2954,6 +3067,7 @@ def main(session, **kwargs):
 
 def sessionstart(reason, **kwargs):
     global _BOOT_TIMER, _BOOT_CONN, _BOOT_DONE, _BOOT_TRIES
+    mc_store.ensure_standby_hook()
     if reason == 0 and not _BOOT_DONE and "session" in kwargs:
         _BOOT_DONE = True
         sess = kwargs["session"]
@@ -2961,11 +3075,13 @@ def sessionstart(reason, **kwargs):
             boot_on = bool(mc_store.get_dmc_settings().get("boot_open"))
         except Exception:
             boot_on = False
-        if boot_on:
+        if boot_on and not mc_store.was_timer_wakeup():
             _BOOT_TRIES = 0
 
             def _try_open():
                 global _BOOT_TRIES
+                if mc_store.was_timer_wakeup() or mc_store.is_in_standby():
+                    return
                 _BOOT_TRIES += 1
                 try:
                     from Screens.InfoBar import InfoBar
@@ -2989,6 +3105,7 @@ def autostart(reason, **kwargs):
         iptv_aufnahmen.ensure_scheduler_started()
         def _bg_housekeeping():
             try:
+                mc_store.migrate_bluepanel_entry()
                 mc_store.cleanup_legacy_caches()
                 mc_store.prune_tmp_caches()
             except Exception:
@@ -3020,7 +3137,7 @@ def Plugins(**kwargs):
             needsRestart=False,
         ),
         PluginDescriptor(
-            name=mc_store.u8(mc_store.DMC_TITLE),
+            name=mc_store.u8(mc_store.DMC_PLUGIN_NAME),
             description="DreamMultiMediaCenter · TV, Musik, Social Media & Plugins",
             where=where_ui,
             icon="plugin.png",

@@ -5,6 +5,7 @@ import threading
 import time
 
 from enigma import (
+    eLabel,
     eListboxPythonMultiContent,
     ePicLoad,
     ePoint,
@@ -54,6 +55,7 @@ from . import aufnahmen
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EPG_STORE = iptv_api.EpgStore()
 mc_store.ensure_keymap_loaded()
+mc_store.register_stop_streams_cb(puffer.stop_all)
 
 
 def run_ui(fn, *args, **kwargs):
@@ -149,6 +151,9 @@ class LineaList(MenuList):
         MenuList.__init__(self, [], enableWrapAround=False, content=eListboxPythonMultiContent)
         self._w = int(width)
         self._row_h = int(row_h)
+        self._font_big_px = ui_skin.sf(font_big)
+        self._text_meas = None
+        self._w_cache = {}
         self._raw = []
         self._focused = False
         self._active_idx = -1
@@ -158,10 +163,31 @@ class LineaList(MenuList):
         self._chunk_conn = connect_timer(self._chunk_timer, self._step_chunk)
         self._chunk_entries = []
         self._chunk_idx = 0
-        self.l.setFont(0, gFont("Regular", ui_skin.sf(font_big)))
+        self.l.setFont(0, gFont("Regular", self._font_big_px))
         self.l.setFont(1, gFont("Regular", ui_skin.sf(font_small)))
         self.l.setItemHeight(self._row_h)
         self.onSelectionChanged.append(self._on_sel_change)
+
+    def _measure_px(self, txt):
+        s = i18n.u8(txt)
+        if not s:
+            return 0
+        cached = self._w_cache.get(s)
+        if cached is not None:
+            return cached
+        if self._text_meas is not None:
+            try:
+                self._text_meas.setText("  " + s)
+                px = int(self._text_meas.calculateSize().width())
+                if px > 0:
+                    if len(self._w_cache) > 4000:
+                        self._w_cache.clear()
+                    self._w_cache[s] = px
+                    return px
+            except Exception:
+                pass
+        u_s = i18n.to_unicode(s)
+        return int((len(u_s) + 2) * self._font_big_px * 0.52)
 
     def _build_entry(self, idx, item):
         is_cur = (idx == self._last_sel)
@@ -169,14 +195,23 @@ class LineaList(MenuList):
             return self._render_fn(idx, item, self._w, self._row_h,
                                    active=(idx == self._active_idx),
                                    focused=(self._focused and is_cur))
+        is_dict = isinstance(item, dict)
+        lbl = item.get("label", "") if is_dict else item
+        is_hdr = is_dict and item.get("header", False)
+        is_chan = is_dict and bool(item.get("is_chan"))
+        sub_txt = item.get("sub_txt", "") if is_chan else ""
+        main_px = self._measure_px(lbl) if (is_chan and sub_txt) else 0
         return ui_skin.make_row_entry(
             item,
-            item.get("label", "") if isinstance(item, dict) else item,
+            lbl,
             self._w,
             self._row_h,
-            is_header=isinstance(item, dict) and item.get("header", False),
+            is_header=is_hdr,
             active=(idx == self._active_idx),
             focused=(self._focused and is_cur),
+            sub_text=sub_txt,
+            main_px=main_px,
+            is_chan=is_chan,
         )
 
     def set_items(self, raw_items, keep_index=0):
@@ -240,6 +275,15 @@ class LineaList(MenuList):
     def postWidgetCreate(self, instance):
         MenuList.postWidgetCreate(self, instance)
         self.selectionEnabled(1 if self._focused else 0)
+        try:
+            self._text_meas = eLabel(instance)
+            self._text_meas.resize(eSize(self._w * 2, self._row_h))
+            if hasattr(self._text_meas, "setNoWrap"):
+                self._text_meas.setNoWrap(1)
+            self._text_meas.setFont(gFont("Regular", self._font_big_px))
+            self._text_meas.hide()
+        except Exception:
+            self._text_meas = None
 
     def set_focused(self, on):
         self._focused = bool(on)
@@ -256,12 +300,17 @@ class LineaList(MenuList):
         self._redraw_index(idx)
 
     def _redraw_index(self, idx):
-        if 0 <= idx < len(self._raw) and idx < len(self.list):
-            self.list[idx] = self._build_entry(idx, self._raw[idx])
-            try:
-                self.l.invalidateEntry(idx)
-            except Exception:
-                self.setList(list(self.list))
+        if 0 <= idx < len(self._raw):
+            built = None
+            if idx < len(self.list):
+                built = self._build_entry(idx, self._raw[idx])
+                self.list[idx] = built
+                try:
+                    self.l.invalidateEntry(idx)
+                except Exception:
+                    self.setList(list(self.list))
+            if self._chunk_entries and idx < len(self._chunk_entries):
+                self._chunk_entries[idx] = built if built is not None else self._build_entry(idx, self._raw[idx])
 
     def _on_sel_change(self):
         old = self._last_sel
@@ -275,6 +324,8 @@ class LineaList(MenuList):
 
 # ================================================================ Schnell-Senderliste / Bouquet-Umschalter im Player
 class LineaQuickZapScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, srv, bouquets, cur_bq_idx=0, cur_url=""):
         self.skin = ui_skin.build_list_skin("LineaQuickZapScreen")
         Screen.__init__(self, session)
@@ -333,19 +384,26 @@ class LineaQuickZapScreen(Screen):
         self.bq_idx = (self.bq_idx + delta) % len(self.bouquets)
         self._render()
 
-    def _row_label(self, ch, fav_keys):
+    def _row_entry_dict(self, ch, idx, fav_keys):
         prefix = ""
         if self.cur_url and ch.get("url") == self.cur_url:
             prefix += "▶ "
         if speicher.item_key(ch) in fav_keys:
             prefix += "* "
-        name = i18n.to_unicode(ch.get("name", ""))
-        now_t, now_title = EPG_STORE.peek_now(ch)
-        if now_title:
-            if now_t:
-                return "%s%s   —   %s %s" % (prefix, name, now_t, i18n.to_unicode(now_title))
-            return "%s%s   —   %s" % (prefix, name, i18n.to_unicode(now_title))
-        return prefix + name
+        name = i18n.u8(ch.get("name", "")).rstrip()
+        is_live = (ch.get("type", "live") == "live")
+        sub_txt = ""
+        if is_live:
+            _now_t, now_title = EPG_STORE.peek_now(ch)
+            if now_title:
+                sub_txt = "(%s)" % i18n.u8(now_title).strip()
+        return {
+            "label": i18n.u8(prefix) + name,
+            "sub_txt": sub_txt,
+            "is_chan": is_live,
+            "ch": ch,
+            "idx": idx,
+        }
 
     def _render(self):
         self._render_seq += 1
@@ -365,8 +423,7 @@ class LineaQuickZapScreen(Screen):
         for idx, ch in enumerate(chs):
             if self.cur_url and ch.get("url") == self.cur_url:
                 keep_idx = idx
-            lbl = self._row_label(ch, fav_keys)
-            rows.append({"label": lbl, "ch": ch, "idx": idx})
+            rows.append(self._row_entry_dict(ch, idx, fav_keys))
             if ch.get("type", "live") == "live" and not EPG_STORE.peek_now(ch)[1]:
                 missing_idxs.append(idx)
         self["list"].set_items(rows, keep_index=keep_idx)
@@ -377,7 +434,7 @@ class LineaQuickZapScreen(Screen):
             order = sorted(missing_idxs, key=lambda i: abs(i - keep_idx))[:30]
             def bg_fill():
                 for i in order:
-                    if my_seq != self._render_seq:
+                    if my_seq != self._render_seq or mc_store.is_in_standby():
                         return
                     ch = chs[i]
                     try:
@@ -390,7 +447,10 @@ class LineaQuickZapScreen(Screen):
                                 return
                             raw = self["list"].raw_items()
                             if 0 <= row_i < len(raw) and raw[row_i].get("ch") is c:
-                                raw[row_i]["label"] = self._row_label(c, fav_keys)
+                                nd = self._row_entry_dict(c, row_i, fav_keys)
+                                raw[row_i]["label"] = nd["label"]
+                                raw[row_i]["sub_txt"] = nd["sub_txt"]
+                                raw[row_i]["is_chan"] = nd["is_chan"]
                                 self["list"]._redraw_index(row_i)
                                 if self["list"].getSelectedIndex() == row_i:
                                     self._update_epg_sub()
@@ -468,6 +528,8 @@ class LineaPlayerScreen(
     InfoBarSubtitleSupport,
     InfoBarNotifications,
 ):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, channels, pos, srv, buffer_mb=4, on_seen_cb=None, bouquets=None, cur_bq_idx=0, resume_sec=0):
         self.skin = ui_skin.build_player_skin()
         Screen.__init__(self, session)
@@ -624,6 +686,8 @@ class LineaPlayerScreen(
         self._smart_sess = None
         self._smart_url = ""
         self._last_switch_ts = 0.0
+        self._stopped_for_standby = False
+        mc_store.register_active_player(self)
 
     def cancel_edit(self):
         self.close(False)
@@ -871,6 +935,8 @@ class LineaPlayerScreen(
             pass
 
     def _tick(self):
+        if mc_store.is_in_standby() or getattr(self, "_stopped_for_standby", False):
+            return
         lt = time.localtime()
         self["clock"].setText(time.strftime("%H:%M", lt))
         if i18n.active_code() == "de":
@@ -1236,6 +1302,8 @@ class LineaPlayerScreen(
         self.show_osd()
 
     def doEofInternal(self, playing):
+        if mc_store.is_in_standby() or getattr(self, "_stopped_for_standby", False):
+            return
         try:
             if self._smart_sess and self._smart_sess.should_fallback_on_eof(self._last_vod_pos):
                 if self._switch_smart_player_auto("EOF"):
@@ -1395,7 +1463,26 @@ class LineaPlayerScreen(
         self._save_cur_pos(force=True)
         self.close(self.pos)
 
+    def _on_enter_standby(self):
+        self._stopped_for_standby = True
+        self._save_cur_pos(force=True)
+        try:
+            self.hide_timer.stop()
+            self.tick_timer.stop()
+            self.seen_timer.stop()
+        except Exception:
+            pass
+        try:
+            if self.slot_id:
+                puffer.stop_slot(self.slot_id)
+                self.slot_id = None
+            puffer.stop_all()
+            self.session.nav.stopService()
+        except Exception:
+            pass
+
     def _cleanup(self):
+        mc_store.unregister_active_player(self)
         self._save_cur_pos(force=True)
         try:
             self.hide_timer.stop()
@@ -1408,7 +1495,7 @@ class LineaPlayerScreen(
             self.slot_id = None
         try:
             self.session.nav.stopService()
-            if self.prev_service:
+            if self.prev_service and not mc_store.is_in_standby():
                 self.session.nav.playService(self.prev_service)
         except Exception:
             pass
@@ -1416,6 +1503,8 @@ class LineaPlayerScreen(
 
 # ================================================================ Serien-Folgen Screen
 class LineaSeriesScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, srv, serie, buffer_mb=4, on_change_cb=None):
         self.skin = ui_skin.build_list_skin("LineaSeriesScreen")
         Screen.__init__(self, session)
@@ -1605,6 +1694,8 @@ class LineaSeriesScreen(Screen):
 
 # ================================================================ Kategorien-Filter Screen
 class LineaCatFilterScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, srv, all_cats, on_save_cb=None):
         self.skin = ui_skin.build_list_skin("LineaCatFilterScreen")
         Screen.__init__(self, session)
@@ -1714,6 +1805,8 @@ class LineaCatFilterScreen(Screen):
 
 # ================================================================ Server-Verwaltung Screen
 class LineaServerScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, on_changed_cb):
         self.skin = ui_skin.build_list_skin("LineaServerScreen")
         Screen.__init__(self, session)
@@ -1840,6 +1933,8 @@ def _html_esc(txt):
 
 
 class LineaServerEditScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, edit_idx, old):
         self.skin = ui_skin.build_list_skin("LineaServerEditScreen")
         Screen.__init__(self, session)
@@ -2120,6 +2215,8 @@ class LineaServerEditScreen(Screen):
 
 # ================================================================ Ordner-Explorer (DreamOS)
 class LineaFolderScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, start_dir="/media", on_pick_cb=None, allow_default=True):
         self.skin = ui_skin.build_list_skin("LineaFolderScreen")
         Screen.__init__(self, session)
@@ -2209,6 +2306,8 @@ class LineaFolderScreen(Screen):
 
 # ================================================================ Einstellungen Screen
 class LineaSettingsScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, srv, all_cats, on_reload_cb):
         self.skin = ui_skin.build_list_skin("LineaSettingsScreen")
         Screen.__init__(self, session)
@@ -2417,7 +2516,10 @@ class LineaSettingsScreen(Screen):
 
 # ================================================================ Hauptbildschirm (3 Spalten)
 class LineaMainScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, start_mode=None):
+        mc_store.ensure_standby_hook()
         self.skin = ui_skin.build_main_skin()
         Screen.__init__(self, session)
         speicher.get_settings()
@@ -2434,6 +2536,8 @@ class LineaMainScreen(Screen):
         self.autostart_done = False
         self.cur_logo_url = ""
         self._load_seq = 0
+        self._epg_pref_seq = 0
+        self._epg_short_tried = set()
         self.viewing_rec = False
         self._cur_view_is_vod_series = False
         self._cur_view_base_title = ""
@@ -2520,6 +2624,7 @@ class LineaMainScreen(Screen):
             self.reload_playlist()
 
     def _on_close(self):
+        self._epg_pref_seq += 1
         aufnahmen.reset_browse_dir()
         try:
             self.clock_timer.stop()
@@ -2541,6 +2646,8 @@ class LineaMainScreen(Screen):
             self["buf_badge"].setText("● REC (%d) · %s" % (ac, buf_txt))
         else:
             self["buf_badge"].setText(buf_txt)
+        if not self.viewing_rec and not self._cur_view_is_vod_series and int(time.time()) % 60 == 2:
+            self._sync_live_row_epg()
 
     def _update_top_badges(self):
         srvs = speicher.servers_all()
@@ -2589,6 +2696,8 @@ class LineaMainScreen(Screen):
             return
 
         self._load_seq += 1
+        self._epg_pref_seq += 1
+        self._epg_short_tried = set()
         my_seq = self._load_seq
         target_srv = self.srv
         self["epg_chan"].setText(i18n.T("loading"))
@@ -2778,7 +2887,79 @@ class LineaMainScreen(Screen):
 
     def _on_epg_progress(self, seq):
         if seq == self._load_seq:
+            if not self.viewing_rec and not self._cur_view_is_vod_series:
+                self._sync_live_row_epg()
+                self._prefetch_nearby_live_epg()
             self._schedule_detail()
+
+    def _sync_live_row_epg(self):
+        raw = self["ch_list"].raw_items()
+        if not raw:
+            return
+        for i, r in enumerate(raw):
+            if not r.get("is_chan"):
+                continue
+            c = r.get("ch")
+            if not c:
+                continue
+            _nt, now_title = EPG_STORE.peek_now(c)
+            new_sub = ("(%s)" % i18n.u8(now_title).strip()) if now_title else ""
+            if new_sub != r.get("sub_txt", ""):
+                r["sub_txt"] = new_sub
+                self["ch_list"].redraw_index(i)
+
+    def _prefetch_nearby_live_epg(self):
+        if self.viewing_rec or self._cur_view_is_vod_series or not self.srv or self.srv.get("m3u_url"):
+            return
+        raw = self["ch_list"].raw_items()
+        if not raw:
+            return
+        sel = max(0, self["ch_list"].getSelectedIndex())
+        lo_i = max(0, sel - 25)
+        hi_i = min(len(raw), sel + 26)
+        cands = []
+        for i in range(lo_i, hi_i):
+            r = raw[i]
+            if not r.get("is_chan") or r.get("sub_txt"):
+                continue
+            c = r.get("ch")
+            sid = c.get("stream_id") if c else None
+            if sid and sid not in self._epg_short_tried:
+                cands.append((abs(i - sel), i, c, sid))
+        if not cands:
+            return
+        cands.sort(key=lambda x: x[0])
+        batch = cands[:18]
+        self._epg_pref_seq += 1
+        my_pseq = self._epg_pref_seq
+        my_lseq = self._load_seq
+        target_srv = self.srv
+
+        def bg_pref():
+            for _dist, row_i, c, sid in batch:
+                if my_pseq != self._epg_pref_seq or my_lseq != self._load_seq or mc_store.is_in_standby():
+                    return
+                self._epg_short_tried.add(sid)
+                try:
+                    progs = EPG_STORE.get_programs(c, target_srv)
+                except Exception:
+                    progs = []
+                if progs and my_lseq == self._load_seq:
+                    def upd(ri=row_i, ch_obj=c):
+                        if my_lseq != self._load_seq:
+                            return
+                        cur_raw = self["ch_list"].raw_items()
+                        if 0 <= ri < len(cur_raw) and cur_raw[ri].get("ch") is ch_obj:
+                            _t_s, nt = EPG_STORE.peek_now(ch_obj)
+                            nsub = ("(%s)" % i18n.u8(nt).strip()) if nt else ""
+                            if nsub and nsub != cur_raw[ri].get("sub_txt", ""):
+                                cur_raw[ri]["sub_txt"] = nsub
+                                self["ch_list"].redraw_index(ri)
+                    run_ui(upd)
+
+        t = threading.Thread(target=bg_pref)
+        t.daemon = True
+        t.start()
 
     def _refresh_channel_rows(self, keep_idx=None, keep_index_override=None):
         if keep_index_override is not None:
@@ -2791,19 +2972,28 @@ class LineaMainScreen(Screen):
         rows = []
         for ch in self.channels:
             prefix = ""
-            if ch.get("type") != "nav_dir":
+            ctype = ch.get("type", "live")
+            if ctype != "nav_dir":
                 if speicher.item_key(ch) in fav_keys:
                     prefix += "* "
-                if ch.get("type") in ("vod", "series", "local"):
+                if ctype in ("vod", "series", "local"):
                     wk = speicher.watch_key(ch)
                     rsec = res_map.get(wk, 0) if wk else 0
                     if rsec >= 15:
                         prefix += "▶ %s · " % i18n.u8(speicher.fmt_resume(rsec))
                     elif wk and wk in seen_keys:
                         prefix += "√ "
-            rows.append({"label": i18n.u8(prefix) + i18n.u8(ch.get("name", "")), "ch": ch})
+            if ctype == "live":
+                base_lbl = i18n.u8(prefix) + i18n.u8(ch.get("name", "")).rstrip()
+                _now_t, now_title = EPG_STORE.peek_now(ch)
+                sub_txt = ("(%s)" % i18n.u8(now_title).strip()) if now_title else ""
+                rows.append({"label": base_lbl, "sub_txt": sub_txt, "is_chan": True, "ch": ch})
+            else:
+                rows.append({"label": i18n.u8(prefix) + i18n.u8(ch.get("name", "")), "ch": ch})
         self["ch_list"].set_items(rows, keep_index=max(0, keep_idx))
         self._update_context_footer()
+        if not self.viewing_rec and not self._cur_view_is_vod_series:
+            self._prefetch_nearby_live_epg()
 
     def _update_context_footer(self):
         if self._cur_view_is_vod_series:
@@ -2870,8 +3060,22 @@ class LineaMainScreen(Screen):
             return
 
         def worker():
+            sid = ch.get("stream_id")
+            if sid:
+                self._epg_short_tried.add(sid)
             progs = EPG_STORE.get_programs(ch, self.srv)
             def apply():
+                if progs:
+                    _t_s, nt = EPG_STORE.peek_now(ch)
+                    nsub = ("(%s)" % i18n.u8(nt).strip()) if nt else ""
+                    if nsub:
+                        raw_l = self["ch_list"].raw_items()
+                        for ri, rr in enumerate(raw_l):
+                            if rr.get("ch") is ch and rr.get("sub_txt", "") != nsub:
+                                rr["sub_txt"] = nsub
+                                self["ch_list"].redraw_index(ri)
+                                break
+                self._prefetch_nearby_live_epg()
                 cur_now = self["ch_list"].current_raw()
                 if not cur_now or cur_now.get("ch") is not ch:
                     return
@@ -3451,6 +3655,8 @@ class LineaMainScreen(Screen):
 
 # ================================================================ EPG / Film Info Detail Screen (INFO-Taste)
 class LineaEventInfoScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, ch, srv=None, progs=None):
         self.skin = ui_skin.build_event_info_skin()
         Screen.__init__(self, session)
@@ -3729,6 +3935,8 @@ class LineaEventInfoScreen(Screen):
 
 # ================================================================ Aufnahmen & EPG-Timer Manager
 class LineaTimerManagerScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session):
         self.skin = ui_skin.build_list_skin("LineaTimerManagerScreen", title_color="#00E5B243")
         Screen.__init__(self, session)

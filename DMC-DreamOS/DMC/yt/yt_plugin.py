@@ -41,7 +41,10 @@ try:
 except Exception:
     reactor = None
 
+from .. import mc_store
 from . import yt_api, yt_skin, yt_store
+
+mc_store.register_stop_streams_cb(yt_api.PROXY.stop_active_streams)
 
 
 def run_ui(fn, *args, **kwargs):
@@ -171,6 +174,7 @@ class DMCYTPlayerScreen(
     InfoBarSubtitleSupport,
     InfoBarNotifications,
 ):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
     _OSD_WIDGETS = (
         "bar_top_bg", "ch_name", "bar_line", "bar_bg", "picon_bg", "player_logo",
         "sep1", "epg_now_time", "epg_now_title", "epg_now_rem", "prog_bg", "prog_fg",
@@ -199,6 +203,8 @@ class DMCYTPlayerScreen(
         self._total_len = int(self.item.get("duration_s") or 0)
         self._logo_url = ""
         self._closing = False
+        self._stopped_for_standby = False
+        mc_store.register_active_player(self)
 
         for wname in self._OSD_WIDGETS:
             self[wname] = Pixmap() if wname == "player_logo" else Label("")
@@ -292,7 +298,8 @@ class DMCYTPlayerScreen(
                 res, err = None, str(e)
 
             def done():
-                if self._closing or self.instance is None:
+                if self._closing or self.instance is None or mc_store.is_in_standby() or self._stopped_for_standby:
+                    yt_api.PROXY.stop_active_streams()
                     return
                 if err or not res:
                     self["epg_now_title"].setText("Fehler: %s" % yt_store.u8(err or "Unbekannt"))
@@ -351,7 +358,9 @@ class DMCYTPlayerScreen(
                         pass
 
             def apply():
-                if self._closing or self.instance is None or my_seq != self._play_seq:
+                if self._closing or self.instance is None or my_seq != self._play_seq or mc_store.is_in_standby() or self._stopped_for_standby:
+                    if mc_store.is_in_standby() or self._stopped_for_standby:
+                        yt_api.PROXY.stop_active_streams()
                     return
                 if err or not hls_u:
                     self["epg_now_title"].setText("Puffer-Fehler: %s" % yt_store.u8(err or ""))
@@ -446,6 +455,8 @@ class DMCYTPlayerScreen(
         self._set_progress(pct)
 
     def _tick(self):
+        if mc_store.is_in_standby() or getattr(self, "_stopped_for_standby", False):
+            return
         lt = time.localtime()
         _wd = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
         self["clock"].setText(time.strftime("%H:%M", lt))
@@ -500,6 +511,8 @@ class DMCYTPlayerScreen(
         self.show_osd()
 
     def _on_eof(self):
+        if mc_store.is_in_standby() or getattr(self, "_stopped_for_standby", False):
+            return
         pos_s = self._abs_pos()
         if self._total_len > 90 and pos_s < self._total_len - 45:
             yt_store.set_resume(self.item, pos_s, self._total_len, force=True)
@@ -569,7 +582,22 @@ class DMCYTPlayerScreen(
         yt_store.set_resume(self.item, self._abs_pos(), self._total_len, force=True)
         self.close()
 
+    def _on_enter_standby(self):
+        self._stopped_for_standby = True
+        yt_store.set_resume(self.item, self._abs_pos(), self._total_len, force=True)
+        try:
+            self.hide_timer.stop()
+            self.tick_timer.stop()
+        except Exception:
+            pass
+        yt_api.PROXY.stop_active_streams()
+        try:
+            self.session.nav.stopService()
+        except Exception:
+            pass
+
     def _cleanup(self):
+        mc_store.unregister_active_player(self)
         self._closing = True
         yt_store.set_resume(self.item, self._last_pos, self._total_len, force=True)
         try:
@@ -580,7 +608,7 @@ class DMCYTPlayerScreen(
         yt_api.PROXY.stop_active_streams()
         try:
             self.session.nav.stopService()
-            if self.prev_service:
+            if self.prev_service and not mc_store.is_in_standby():
                 self.session.nav.playService(self.prev_service)
         except Exception:
             pass
@@ -593,6 +621,8 @@ class DMCYTPlayerScreen(
 
 # ================================================================ Detail-Dialog (INFO)
 class DMCYTDetailScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, item, on_related_cb=None, on_dl_cb=None, on_sub_cb=None):
         self.skin = yt_skin.build_detail_skin()
         Screen.__init__(self, session)
@@ -724,6 +754,8 @@ class DMCYTDetailScreen(Screen):
 
 # ================================================================ Handy-/TV-Code Anmeldung
 class DMCYTOAuthScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session):
         self.skin = yt_skin.build_oauth_skin()
         Screen.__init__(self, session)
@@ -856,7 +888,10 @@ class DMCYTOAuthScreen(Screen):
 
 # ================================================================ Hauptscreen
 class DMCYTMainScreen(Screen):
+    ALLOW_SUSPEND = getattr(Screen, "SUSPEND_STOPS", True)
+
     def __init__(self, session, start_cat=None):
+        mc_store.ensure_standby_hook()
         self.skin = yt_skin.build_main_skin()
         Screen.__init__(self, session)
         lo = yt_skin.main_layout()

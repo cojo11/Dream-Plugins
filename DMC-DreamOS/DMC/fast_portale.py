@@ -186,7 +186,7 @@ def _attach_epg(item, sender_name, progs):
         item["epg_stop"] = cen
         trng = "%s–%s" % (_fmt_hhmm(cst), _fmt_hhmm(cen))
         item["duration"] = trng
-        item["name"] = "%s  ·  %s" % (sender_name, cttl)
+        item["name"] = "%s  (%s)" % (sender_name, cttl)
         lines = ["Jetzt (%s): %s" % (trng, cttl)]
         if cdesc:
             lines.append(cdesc)

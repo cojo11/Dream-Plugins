@@ -767,6 +767,15 @@ def stop_slot(sid):
     _terminate_slot(slot)
 
 
+def stop_all():
+    with _SLOTS_LOCK:
+        slots = list(_SLOTS.values())
+        _SLOTS.clear()
+        _ACTIVE_IDS[:] = []
+    for sl in slots:
+        _terminate_slot(sl)
+
+
 def status(sid):
     """Gibt (buffered_mb, max_mb, kbps, is_hls) oder None zurück."""
     if not sid:

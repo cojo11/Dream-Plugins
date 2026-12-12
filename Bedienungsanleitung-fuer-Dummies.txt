@@ -1,4 +1,4 @@
-DMC – DreamMultiMediaCenter v3.4 (DreamOS OE 2.5 & OE 2.6)
+DMC – DreamMultiMediaCenter v3.5 (DreamOS OE 2.5 & OE 2.6)
 Komplettbeschreibung & Bedienungsanleitung „für Dummies“
 
 
@@ -42,7 +42,7 @@ systemctl restart enigma2
 
 (Hinweis: Der 2. Befehl zieht eventuell fehlende System-Pakete wie ffmpeg oder GStreamer-Module vollautomatisch vom Feed nach.)
 
-3. Danach am TV öffnen über: MENÜ -> Erweiterungen -> DMC - DreamMultiMediaCenter v3.4 (oder direkt über die BLAU-Taste).
+3. Danach am TV öffnen über: MENÜ -> Erweiterungen -> DMC (oder direkt über die BLAU-Taste).
 4. Künftige Updates bequem direkt am TV über MENÜ -> Online-Update / Autoupdate (Ja / Nein / Manuell) ausführen!
 
 

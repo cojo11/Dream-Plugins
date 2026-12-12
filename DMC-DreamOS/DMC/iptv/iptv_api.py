@@ -853,10 +853,12 @@ class EpgStore(object):
         self.xtream_cache = {}
         self.loading = False
         self._gen = 0
+        self._data_ver = 1
 
     def reset(self):
         with self.lock:
             self._gen += 1
+            self._data_ver += 1
             self.by_id = {}
             self.by_name = {}
             self.by_cc = {}
@@ -911,6 +913,7 @@ class EpgStore(object):
                             if len(cached) > 3:
                                 for k, v in cached[3].items():
                                     self.by_cc.setdefault(k, v)
+                        self._data_ver += 1
                     if done_cb:
                         try:
                             done_cb()
@@ -1017,6 +1020,7 @@ class EpgStore(object):
                             self.by_name.setdefault(k, v)
                         for k, v in new_cc.items():
                             self.by_cc.setdefault(k, v)
+                    self._data_ver += 1
                 if done_cb:
                     try:
                         done_cb()
@@ -1087,6 +1091,7 @@ class EpgStore(object):
                 if rows and my_sid:
                     with self.lock:
                         self.xtream_cache[my_sid] = rows
+                        self._data_ver += 1
 
         ch_cc = _chan_cc(ch)
 
@@ -1125,29 +1130,46 @@ class EpgStore(object):
         if not ch or ch.get("type", "live") != "live":
             return "", ""
         now = int(time.time())
-        eid = (ch.get("epg_id") or "").lower().strip()
-        n_eid = _norm_chan(eid)
-        nkey = _norm_chan(ch.get("name") or "")
+        dver = self._data_ver
+        nc = ch.get("_now_c")
+        if nc is not None and nc[0] == dver and now < nc[1]:
+            return nc[2], nc[3]
+
+        ek = ch.get("_epg_k")
+        if ek is None:
+            eid = (ch.get("epg_id") or "").lower().strip()
+            n_eid = _norm_chan(eid)
+            nkey = _norm_chan(ch.get("name") or "")
+            cand_keys = []
+            for ck in (nkey, n_eid):
+                if ck and ck not in cand_keys:
+                    cand_keys.append(ck)
+                for ak in _EPG_ALIASES.get(ck, ()):
+                    if ak not in cand_keys:
+                        cand_keys.append(ak)
+            ch_cc = _chan_cc(ch)
+            ek = (eid, n_eid, nkey, cand_keys, ch_cc)
+            ch["_epg_k"] = ek
+        else:
+            eid, n_eid, nkey, cand_keys, ch_cc = ek
+
         rows = None
         sid = str(ch.get("stream_id") or "")
         if sid:
             with self.lock:
                 rows = self.xtream_cache.get(sid)
-        cand_keys = []
-        for ck in (nkey, n_eid):
-            if ck and ck not in cand_keys:
-                cand_keys.append(ck)
-            for ak in _EPG_ALIASES.get(ck, ()):
-                if ak not in cand_keys:
-                    cand_keys.append(ak)
         if not rows:
-            rows = self._lookup_xmltv_rows(eid, n_eid, nkey, cand_keys, _chan_cc(ch))
+            rows = self._lookup_xmltv_rows(eid, n_eid, nkey, cand_keys, ch_cc)
         if not rows:
+            ch["_now_c"] = (dver, now + 45, "", "")
             return "", ""
         for st, sp, title, _desc in rows:
             if sp > now:
                 t_s = time.strftime("%H:%M", time.localtime(st))
-                return t_s, _unescape_html(title)
+                ttl = _unescape_html(title)
+                ch["_now_c"] = (dver, min(sp, now + 60), t_s, ttl)
+                return t_s, ttl
+        ch["_now_c"] = (dver, now + 45, "", "")
         return "", ""
 
     def _lookup_xmltv_rows(self, eid, n_eid, nkey, cand_keys, ch_cc=""):
@@ -1256,6 +1278,7 @@ class EpgStore(object):
             rows.sort(key=lambda r: r[0])
             with self.lock:
                 self.xtream_cache[str(stream_id)] = rows
+                self._data_ver += 1
             return rows
         except Exception:
             return []

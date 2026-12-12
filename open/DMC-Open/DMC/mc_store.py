@@ -31,10 +31,16 @@ LEGACY_FLASH_CACHE_DIRS = (
     "/data/lineamediacenter",
     "/etc/enigma2/lineamediacenter",
 )
-DMC_VERSION = "3.4"
+DMC_VERSION = "3.5"
+DMC_PLUGIN_NAME = "DMC"
 DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
 _LOCK = threading.Lock()
 _KEYMAP_LOADED = False
+_STANDBY_HOOKED = False
+_ACTIVE_PLAYERS = []
+_STOP_STREAMS_CBS = []
+_WAKE_TIMER = None
+_WAKE_CONN = None
 
 
 def ensure_keymap_loaded():
@@ -397,3 +403,123 @@ def clear_thumbs_cache():
             except Exception:
                 pass
     return removed
+
+
+def migrate_bluepanel_entry():
+    for bp_file in ("/etc/enigma2/bluepaneldesktop.json", "/tmp/.cache/gemini/bluepaneldesktop.json"):
+        if not os.path.isfile(bp_file):
+            continue
+        try:
+            with open(bp_file, "rb") as f:
+                raw = f.read().decode("utf-8", "replace")
+            upd = re.sub(r'"DMC - DreamMultiMediaCenter(?:\s+v[0-9][0-9A-Za-z._-]*)?"', '"%s"' % DMC_PLUGIN_NAME, raw)
+            if upd != raw:
+                tmp = bp_file + ".tmp"
+                with open(tmp, "wb") as f:
+                    f.write(upd.encode("utf-8"))
+                os.rename(tmp, bp_file)
+        except Exception:
+            pass
+
+
+def is_in_standby():
+    try:
+        from Screens import Standby
+        return getattr(Standby, "inStandby", None) is not None
+    except Exception:
+        return False
+
+
+def was_timer_wakeup():
+    if is_in_standby():
+        return True
+    try:
+        from Tools.StbHardware import getFPWasTimerWakeup
+        if getFPWasTimerWakeup():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def register_stop_streams_cb(fn):
+    if fn and fn not in _STOP_STREAMS_CBS:
+        _STOP_STREAMS_CBS.append(fn)
+
+
+def register_active_player(scr):
+    ensure_standby_hook()
+    if scr is not None and scr not in _ACTIVE_PLAYERS:
+        _ACTIVE_PLAYERS.append(scr)
+
+
+def unregister_active_player(scr):
+    try:
+        while scr in _ACTIVE_PLAYERS:
+            _ACTIVE_PLAYERS.remove(scr)
+    except Exception:
+        pass
+
+
+def _on_standby_entered(_cfg_elem=None):
+    players = list(_ACTIVE_PLAYERS)
+    for p in players:
+        try:
+            p._on_enter_standby()
+        except Exception:
+            pass
+    for cb in list(_STOP_STREAMS_CBS):
+        try:
+            cb()
+        except Exception:
+            pass
+    try:
+        from Screens import Standby
+        sb = getattr(Standby, "inStandby", None)
+        if sb is not None and players:
+            sb.prev_running_service = None
+            sb.paused_service = None
+
+            def _on_wake():
+                global _WAKE_TIMER, _WAKE_CONN
+                try:
+                    from enigma import eTimer
+                    _WAKE_TIMER = eTimer()
+
+                    def _close_stopped_players():
+                        for pl in list(players):
+                            if getattr(pl, "_stopped_for_standby", False) and pl in _ACTIVE_PLAYERS:
+                                try:
+                                    pl.exit_player()
+                                except Exception:
+                                    pass
+
+                    try:
+                        _WAKE_CONN = _WAKE_TIMER.timeout.connect(_close_stopped_players)
+                    except Exception:
+                        _WAKE_TIMER.callback.append(_close_stopped_players)
+                    _WAKE_TIMER.start(60, True)
+                except Exception:
+                    for pl in list(players):
+                        if getattr(pl, "_stopped_for_standby", False) and pl in _ACTIVE_PLAYERS:
+                            try:
+                                pl.exit_player()
+                            except Exception:
+                                pass
+
+            if _on_wake not in sb.onClose:
+                sb.onClose.append(_on_wake)
+    except Exception:
+        pass
+
+
+def ensure_standby_hook():
+    global _STANDBY_HOOKED
+    if _STANDBY_HOOKED:
+        return
+    try:
+        from Components.config import config
+        config.misc.standbyCounter.addNotifier(_on_standby_entered, initial_call=False)
+        _STANDBY_HOOKED = True
+    except Exception:
+        pass

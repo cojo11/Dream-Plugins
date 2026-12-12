@@ -10,30 +10,38 @@ from PIL import Image, ImageDraw, ImageFont
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(BASE, "DMC")
-OUT_DEB = r"C:\Users\MyPC\Desktop\DMC\Dreambox\enigma2-plugin-extensions-dmc_3.4_all.deb"
+OUT_DEB = r"C:\Users\MyPC\Desktop\DMC\Dreambox\enigma2-plugin-extensions-dmc_3.5_all.deb"
 PLUG_DST = "usr/lib/enigma2/python/Plugins/Extensions/DMC"
 
 
 def make_plugin_png():
-    """Erstellt ein klares Shadow-WQHD DMC-Icon (200x120 plugin.png)."""
-    w, h = 200, 120
-    im = Image.new("RGBA", (w, h), (19, 25, 28, 255))
+    """Erstellt ein randloses 150x60 (2.5:1 Standard-Enigma2-Format) DMC-Banner-Logo."""
+    w, h = 600, 240
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     dr = ImageDraw.Draw(im)
-    dr.rectangle([0, 0, w - 1, 24], fill=(40, 52, 59, 255))
-    dr.rectangle([0, 24, w - 1, 26], fill=(77, 121, 168, 255))
-    dr.rectangle([1, 1, w - 2, h - 2], outline=(65, 83, 92, 255), width=2)
+    # Randlos von Kante zu Kante (exakt 150x60 / 2.5:1 wie AutoTimer, BouquetMakerXtream, MediaPortal & EPG-Importer)
+    dr.rounded_rectangle([0, 0, w - 1, h - 1], radius=26, fill=(20, 34, 50, 255), outline=(68, 152, 232, 255), width=7)
+    split_x = 176
+    dr.rounded_rectangle([6, 6, split_x, h - 7], radius=20, fill=(36, 124, 218, 255))
+    dr.rectangle([split_x - 20, 6, split_x, h - 7], fill=(36, 124, 218, 255))
+    dr.rectangle([split_x, 6, split_x + 7, h - 7], fill=(238, 184, 60, 255))
+    cx, cy = (6 + split_x) // 2, h // 2
+    r = 66
+    dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(22, 84, 156, 255), outline=(255, 255, 255, 245), width=7)
+    dr.polygon([(cx - 19, cy - 33), (cx - 19, cy + 33), (cx + 35, cy)], fill=(255, 255, 255, 255))
     try:
-        f_big = ImageFont.truetype("C:/Windows/Fonts/segoeuib.ttf", 34)
-        f_sub = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 13)
-        f_top = ImageFont.truetype("C:/Windows/Fonts/segoeuib.ttf", 13)
+        f_big = ImageFont.truetype("C:/Windows/Fonts/segoeuib.ttf", 138)
     except Exception:
         f_big = ImageFont.load_default()
-        f_sub = ImageFont.load_default()
-        f_top = ImageFont.load_default()
-    dr.text((12, 4), "DreamMultiMediaCenter", font=f_top, fill=(229, 178, 67, 255))
-    dr.text((14, 34), "DMC", font=f_big, fill=(255, 255, 255, 255))
-    dr.text((14, 82), "TV · YT · RADIO · HDD", font=f_sub, fill=(59, 158, 255, 255))
-    im.save(os.path.join(SRC_DIR, "plugin.png"), "PNG", optimize=True)
+    tb = dr.textbbox((0, 0), "DMC", font=f_big)
+    tw, th = tb[2] - tb[0], tb[3] - tb[1]
+    right_x0 = split_x + 7
+    right_w = (w - 7) - right_x0
+    tx = right_x0 + (right_w - tw) // 2 - tb[0]
+    ty = (h - th) // 2 - tb[1]
+    dr.text((tx, ty), "DMC", font=f_big, fill=(255, 255, 255, 255))
+    out = im.resize((150, 60), Image.LANCZOS)
+    out.save(os.path.join(SRC_DIR, "plugin.png"), "PNG", optimize=True)
 
 
 def make_scrollbar_pngs():
@@ -114,7 +122,7 @@ def main():
 
     control = (
         "Package: enigma2-plugin-extensions-dmc\n"
-        "Version: 3.4\n"
+        "Version: 3.5\n"
         "Architecture: all\n"
         "Maintainer: cojo_jr (boxpirates.to)\n"
         "License: Proprietary (Copyright cojo_jr - All Rights Reserved)\n"
@@ -125,7 +133,7 @@ def main():
         "Replaces: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
         "Conflicts: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
         "Provides: enigma2-plugin-extensions-lineamediacenter, enigma2-plugin-extensions-dmc-mp, enigma2-plugin-extensions-dmcyt\n"
-        "Description: DMC - DreamMultiMediaCenter v3.4 (DreamOS 2.5 / 2.6)\n"
+        "Description: DMC - DreamMultiMediaCenter v3.5 (DreamOS 2.5 / 2.6)\n"
         " Mediatheken (ARD, ZDF, 3sat, ARTE, ORF, SRF, rbb, SR), YouTube 1080p, Twitch, Pluto/Samsung/Plex EPG, Radio.de, IPTV & Movieplayer\n"
     )
     postinst = (
@@ -145,6 +153,11 @@ def main():
         "/usr/lib/enigma2/python/Plugins/Extensions/DMCYouTube "
         "/usr/lib/enigma2/python/Plugins/Extensions/DMCMediaPortal 2>/dev/null || true\n"
         "chmod -R 755 /usr/lib/enigma2/python/Plugins/Extensions/DMC\n"
+        "for bp in /etc/enigma2/bluepaneldesktop.json /tmp/.cache/gemini/bluepaneldesktop.json; do\n"
+        "  if [ -f \"$bp\" ]; then\n"
+        "    sed -i -E 's/\"DMC - DreamMultiMediaCenter( v[0-9A-Za-z._-]+)?\"/\"DMC\"/g' \"$bp\" 2>/dev/null || true\n"
+        "  fi\n"
+        "done\n"
         "python -O -m py_compile /usr/lib/enigma2/python/Plugins/Extensions/DMC/*.py /usr/lib/enigma2/python/Plugins/Extensions/DMC/iptv/*.py /usr/lib/enigma2/python/Plugins/Extensions/DMC/yt/*.py >/dev/null 2>&1 || true\n"
         "exit 0\n"
     )
