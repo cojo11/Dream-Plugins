@@ -57,9 +57,9 @@ def sy(val):
 
 
 def sf(val):
-    """Skaliert Schriftgroesse sauber auf 720p / 1080p / 1440p."""
+    """Skaliert Schriftgroesse (+7%) sauber auf 720p / 1080p / 1440p."""
     _, h = desktop_wh()
-    return max(14, int(round(val * (h / 1080.0))))
+    return max(15, int(round(val * 1.07 * (h / 1080.0))))
 
 
 def main_layout():
@@ -117,7 +117,7 @@ def build_main_skin():
     poster_y = body_y + sy(12)
 
     meta_y = body_y + poster_box_h + sy(4)
-    meta_h = sy(94)
+    meta_h = sy(100)
     epg_y = meta_y + meta_h + sy(8)
     epg_h = sy(200)
     desc_y = epg_y + epg_h + sy(12)
@@ -185,13 +185,13 @@ def build_main_skin():
         w, h,
         w, top_h,
         top_h, w,
-        sx(20), sy(8), sx(350), sy(48), sf(29),
-        sx(378), sy(10), sx(500), sy(44), sf(21),
-        sx(886), sy(10), sx(530), sy(44), sf(20),
-        sx(886), sy(4), sx(530), sy(34), sf(19),
-        sx(946), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
-        sx(946), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
-        w - sx(490), sy(10), sx(472), sy(44), sf(23),
+        sx(20), sy(8), sx(374), sy(48), sf(29),
+        sx(400), sy(10), sx(478), sy(44), sf(21),
+        sx(882), sy(10), sx(522), sy(44), sf(20),
+        sx(882), sy(4), sx(522), sy(34), sf(19),
+        sx(938), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        sx(938), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        w - sx(512), sy(10), sx(494), sy(44), sf(23),
 
         c1_x, body_y, c1_w, body_h,
         c1_x + sx(4), body_y + sy(6), lo["c1_list_w"], body_h - sy(12), sb_attr,
@@ -209,8 +209,8 @@ def build_main_skin():
         poster_x, poster_y, poster_w, poster_h,
         c3_x, meta_y, c3_w, meta_h,
         c3_x, meta_y, c3_w,
-        c3_x + sx(16), meta_y + sy(6), c3_w - sx(32), sy(34), sf(22),
-        c3_x + sx(16), meta_y + sy(42), c3_w - sx(32), sy(46), sf(29),
+        c3_x + sx(16), meta_y + sy(5), c3_w - sx(32), sy(38), sf(22),
+        c3_x + sx(16), meta_y + sy(44), c3_w - sx(32), sy(52), sf(29),
         c3_x + sx(12), epg_y, lo["c3_list_w"], epg_h, sb_attr,
         c3_x + sx(16), desc_y, c3_w - sx(32), desc_h, sf(23),
 
@@ -366,8 +366,8 @@ def build_player_skin():
     sep3_x = w - tech_w
     sep2_x = sep3_x - clk_w
     epg_w = sep2_x - epg_x - sx(18)
-    t_w = sx(106)
-    rem_w = sx(130)
+    t_w = sx(118)
+    rem_w = sx(144)
     title_w = max(sx(200), epg_w - t_w - rem_w - sx(16))
 
     tx = sep3_x + sx(16)
@@ -545,7 +545,7 @@ def make_epg_entry(obj, time_str, title, desc, width, height, is_now=False):
             obj,
             MultiContentEntryText(
                 pos=(sx(8), sy(4)),
-                size=(sx(186), height - sy(8)),
+                size=(sx(200), height - sy(8)),
                 font=0,
                 flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
                 text=i18n.u8(time_str),
@@ -553,8 +553,8 @@ def make_epg_entry(obj, time_str, title, desc, width, height, is_now=False):
                 color_sel=COL_ACCENT if is_now else COL_TEXT_DIM,
             ),
             MultiContentEntryText(
-                pos=(sx(202), sy(4)),
-                size=(width - sx(214), height - sy(8)),
+                pos=(sx(216), sy(4)),
+                size=(width - sx(228), height - sy(8)),
                 font=0,
                 flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
                 text=("• " + i18n.u8(title)) if is_now else i18n.u8(title),
@@ -566,7 +566,7 @@ def make_epg_entry(obj, time_str, title, desc, width, height, is_now=False):
         obj,
         MultiContentEntryText(
             pos=(sx(8), sy(4)),
-            size=(sx(176), sy(36)),
+            size=(sx(190), sy(38)),
             font=0,
             flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
             text=i18n.u8(time_str),
@@ -574,8 +574,8 @@ def make_epg_entry(obj, time_str, title, desc, width, height, is_now=False):
             color_sel=COL_ACCENT if is_now else COL_TEXT_DIM,
         ),
         MultiContentEntryText(
-            pos=(sx(192), sy(4)),
-            size=(width - sx(204), sy(36)),
+            pos=(sx(206), sy(4)),
+            size=(width - sx(218), sy(38)),
             font=0,
             flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
             text=("• " + i18n.u8(title)) if is_now else i18n.u8(title),

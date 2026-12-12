@@ -102,13 +102,15 @@ _THUMB_SEM = threading.Semaphore(4)
 
 
 def fetch_thumb_async(url, cb):
-    u = mc_store.u8(url).strip()
-    if not u:
+    u_raw = mc_store.to_unicode(url).strip()
+    if not u_raw:
         return
-    if u.startswith("/"):
-        if os.path.isfile(u):
-            cb(u, u)
+    if u_raw.startswith("/"):
+        u_fs = mc_store.u8(u_raw)
+        if os.path.isfile(u_fs):
+            cb(url, u_fs)
         return
+    u = mc_store.u8(u_raw)
     mc_store._ensure_dirs()
     ext = ".png" if ".png" in u.lower().split("?")[0] else ".jpg"
     fn = hashlib.md5(u.encode("utf-8") if not isinstance(u, bytes) else u).hexdigest() + ext

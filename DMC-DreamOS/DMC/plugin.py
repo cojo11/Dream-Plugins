@@ -300,24 +300,24 @@ def start_download(item, on_done=None):
     with _DL_LOCK:
         if key in _DL_ACTIVE:
             return _DL_ACTIVE[key], "exists"
-        rec_dir = mc_store.default_rec_dir()
-        base = mc_store.safe_filename(item.get("name") or "Video")
-        out_path = os.path.join(rec_dir, base + ".mp4")
+        rec_dir = mc_store.u8(mc_store.default_rec_dir())
+        base_u = mc_store.safe_filename(item.get("name") or "Video")
+        out_path = os.path.join(rec_dir, mc_store.u8(base_u + ".mp4"))
         i = 2
         while os.path.exists(out_path):
-            out_path = os.path.join(rec_dir, "%s (%d).mp4" % (base, i))
+            out_path = os.path.join(rec_dir, mc_store.u8("%s (%d).mp4" % (base_u, i)))
             i += 1
-        job = {"key": key, "name": item.get("name") or base, "path": out_path, "bytes": 0, "total_bytes": 0, "kbps": 0.0, "started_at": time.time()}
+        job = {"key": key, "name": item.get("name") or base_u, "path": out_path, "bytes": 0, "total_bytes": 0, "kbps": 0.0, "started_at": time.time()}
         _DL_ACTIVE[key] = job
 
     def worker():
         try:
             stem = os.path.splitext(out_path)[0]
-            plot = mc_store.u8(item.get("plot") or "").strip()
-            if plot:
+            plot_u = mc_store.to_unicode(item.get("plot") or "").strip()
+            if plot_u:
                 try:
-                    with open(stem + ".txt", "wb") as tf:
-                        tf.write(plot)
+                    with open(stem + mc_store.u8(".txt"), "wb") as tf:
+                        tf.write(plot_u.encode("utf-8", "replace"))
                 except Exception:
                     pass
             logo = item.get("logo") or ""
@@ -328,7 +328,7 @@ def start_download(item, on_done=None):
                     raw_l = rl.read()
                     rl.close()
                     if raw_l and len(raw_l) > 128:
-                        with open(stem + ".jpg", "wb") as lf:
+                        with open(stem + mc_store.u8(".jpg"), "wb") as lf:
                             lf.write(raw_l)
                 except Exception:
                     pass
@@ -2047,6 +2047,10 @@ class DMCTextInfoScreen(Screen):
         elif tab == "changelog":
             self["title"].setText("DMC v%s · Changelog & Neuerungen" % ver)
             txt = (
+                "VERSION 4.0\n"
+                "• YouTube-Seitenblättern (Kanäle, Playlists, Abos & Suche): Statt des bisherigen 15-Videos-Limits laden Kanäle sofort 30 Videos pro Seite inkl. Spielzeit – unten über „» Nächste Seite laden (Seite 2, 3, …)“ per OK oder CH- / Bouquet- beliebig weit blättern\n"
+                "• YouTube- & Mediathek-MP4-Downloads optimiert: Umlaut-Fix unter DreamOS (Ä/Ö/Ü/ß) + echte Live-Prozentanzeige, MB/s & automatisches Speichern von Poster (.jpg), Beschreibung (.txt) und .meta für den Movieplayer\n"
+                "• Bessere TV-Lesbarkeit (auch auf großen 55\"+ TVs): Schriftgröße im gesamten Plugin um 7 % vergrößert und alle Unterkategorien links (Mediatheken, Filme & Comedy, Sport, IPTV, Movieplayer …) deutlich größer in reinem Weiß dargestellt\n\n"
                 "VERSION 3.9\n"
                 "• Live-Download-Status-Balken in der oberen Kopfleiste: Grafischer Fortschrittsbalken mit Prozentanzeige, geladenen MB/GB & Geschwindigkeit für alle laufenden Downloads & Aufnahmen\n"
                 "• Movieplayer-Infos erweitert: Direkt unter dem Film-Poster werden Dateigröße und echte Spielzeit angezeigt; ganz oben in der Kopfleiste stehen (exklusiv im Movieplayer) Gesamtgröße und freier Speicherplatz des Laufwerks\n\n"
@@ -2159,9 +2163,9 @@ class LineaMCMainScreen(Screen):
         self["dl_bar_fg"] = Label("")
         self["clock"] = Label("")
 
-        self["portal_list"] = MCList(lo["c1_list_w"], mc_skin.sy(42), font_big=21, font_small=18)
+        self["portal_list"] = MCList(lo["c1_list_w"], mc_skin.sy(43), font_big=25, font_small=24)
         self["col2_title"] = Label("Sender")
-        self["item_list"] = MCList(lo["c2_list_w"], mc_skin.sy(52), font_big=22, font_small=17)
+        self["item_list"] = MCList(lo["c2_list_w"], mc_skin.sy(54), font_big=24, font_small=21)
 
         self["logo"] = Pixmap()
         self["det_meta"] = Label("")

@@ -52,7 +52,7 @@ def sy(v):
 
 def sf(v):
     w, h = desktop_wh()
-    return max(12, int(round(v * min(w / 1920.0, h / 1080.0))))
+    return max(13, int(round(v * 1.07 * min(w / 1920.0, h / 1080.0))))
 
 
 def _scrollbar_attrs():
@@ -114,7 +114,7 @@ def build_main_skin():
     poster_y = body_y + sy(12)
 
     meta_y = body_y + poster_box_h + sy(4)
-    meta_h = sy(108)
+    meta_h = sy(114)
     desc_y = meta_y + meta_h + sy(12)
     desc_h = max(sy(180), body_y + body_h - desc_y - sy(10))
 
@@ -175,12 +175,12 @@ def build_main_skin():
     </screen>
     """ % (
         w, h, w, h, w, top_h, top_h, w,
-        sx(20), sy(8), sx(410), sy(48), sf(28),
-        sx(440), sy(10), sx(450), sy(44), sf(22),
-        sx(900), sy(4), sx(520), sy(34), sf(19),
-        sx(950), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
-        sx(950), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
-        w - sx(490), sy(10), sx(472), sy(44), sf(23),
+        sx(20), sy(8), sx(445), sy(48), sf(28),
+        sx(472), sy(10), sx(416), sy(44), sf(22),
+        sx(892), sy(4), sx(512), sy(34), sf(19),
+        sx(938), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        sx(938), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        w - sx(512), sy(10), sx(494), sy(44), sf(23),
 
         c1_x, body_y, c1_w, body_h,
         c1_x + sx(4), body_y + sy(6), lo["c1_list_w"], body_h - sy(12), sb_attr,
@@ -198,8 +198,8 @@ def build_main_skin():
         poster_x, poster_y, poster_w, poster_h,
         c3_x, meta_y, c3_w, meta_h,
         c3_x, meta_y, c3_w,
-        c3_x + sx(16), meta_y + sy(6), c3_w - sx(32), sy(34), sf(22),
-        c3_x + sx(16), meta_y + sy(42), c3_w - sx(32), sy(58), sf(27),
+        c3_x + sx(16), meta_y + sy(5), c3_w - sx(32), sy(38), sf(22),
+        c3_x + sx(16), meta_y + sy(45), c3_w - sx(32), sy(64), sf(27),
         c3_x + sx(16), desc_y, c3_w - sx(32), desc_h, sf(24),
 
         foot_y - sy(2), w,
@@ -307,8 +307,8 @@ def build_player_skin():
     sep3_x = w - tech_w
     sep2_x = sep3_x - clk_w
     epg_w = sep2_x - epg_x - sx(18)
-    t_w = sx(120)
-    rem_w = sx(130)
+    t_w = sx(130)
+    rem_w = sx(144)
     title_w = max(sx(200), epg_w - t_w - rem_w - sx(16))
 
     tx = sep3_x + sx(16)

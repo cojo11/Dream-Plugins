@@ -435,7 +435,7 @@ def _tr_to_video_item(tr, cat_label="YouTube"):
     }
 
 
-def _extract_videos(data, cat_label="YouTube", skip_ids=None, limit=60):
+def _extract_videos(data, cat_label="YouTube", skip_ids=None, limit=60, default_channel="", default_channel_id=""):
     out = []
     seen = set(skip_ids or ())
 
@@ -489,7 +489,104 @@ def _extract_videos(data, cat_label="YouTube", skip_ids=None, limit=60):
                 walk(x)
 
     walk(data)
+    if default_channel or default_channel_id:
+        for it in out:
+            if default_channel and not it.get("channel"):
+                it["channel"] = yt_store.to_unicode(default_channel)
+                if it.get("cat_name") == cat_label:
+                    it["cat_name"] = yt_store.to_unicode(default_channel)
+            if default_channel_id and not it.get("channelId"):
+                it["channelId"] = yt_store.to_unicode(default_channel_id)
     return out
+
+def _extract_continuation_token(data):
+    tokens = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            cir = o.get("continuationItemRenderer")
+            if isinstance(cir, dict):
+                ep = cir.get("continuationEndpoint") or {}
+                cc = ep.get("continuationCommand") or {}
+                if cc.get("token") and cc["token"] not in tokens:
+                    tokens.append(cc["token"])
+                for cmd in ((ep.get("commandExecutorCommand") or {}).get("commands") or []):
+                    cc2 = (cmd or {}).get("continuationCommand") or {}
+                    if cc2.get("token") and cc2["token"] not in tokens:
+                        tokens.append(cc2["token"])
+            ncd = o.get("nextContinuationData")
+            if isinstance(ncd, dict) and ncd.get("continuation") and ncd["continuation"] not in tokens:
+                tokens.append(ncd["continuation"])
+            for k, v in o.items():
+                if k in ("header", "topbar", "microformat", "frameworkUpdates"):
+                    continue
+                walk(v)
+        elif isinstance(o, list):
+            for x in o:
+                walk(x)
+
+    walk(data)
+    return tokens[0] if tokens else ""
+
+
+def _make_next_page_item(token, endpoint="browse", cat_label="YouTube", page_num=2, use_auth=False, default_channel="", default_channel_id=""):
+    pnum = int(page_num or 2)
+    return {
+        "id": "yt_more_%d_%s" % (pnum, yt_store.to_unicode(token)[:18]),
+        "name": "» Nächste Seite laden (Seite %d) …" % pnum,
+        "is_action": "load_more",
+        "cont_token": token,
+        "cont_ep": endpoint,
+        "cont_label": cat_label,
+        "cont_page": pnum,
+        "cont_auth": bool(use_auth),
+        "cont_ch": default_channel or "",
+        "cont_cid": default_channel_id or "",
+        "cat_name": "%s · Seite %d" % (cat_label, pnum),
+        "duration": "Seite %d" % pnum,
+        "logo": "",
+        "plot": "Lädt die nächsten Videos (Seite %d) direkt unten in die Liste nach.\n\nTipp: Einfach OK drücken oder am Listenende nochmals CH- / Bouquet- drücken." % pnum,
+    }
+
+
+def load_continuation(cont_item, existing_ids=None):
+    if not isinstance(cont_item, dict) or not cont_item.get("cont_token"):
+        return []
+    tok = cont_item["cont_token"]
+    ep = cont_item.get("cont_ep") or "browse"
+    use_auth = bool(cont_item.get("cont_auth")) and yt_store.has_account()
+    ctx, ua = _auth_client() if use_auth else (WEB_CTX, WEB_UA)
+    data = _post_json(
+        "https://www.youtube.com/youtubei/v1/" + ep,
+        {"context": {"client": ctx}, "continuation": tok},
+        ua=ua,
+        use_auth=use_auth,
+    )
+    lbl = cont_item.get("cont_label") or "YouTube"
+    def_ch = cont_item.get("cont_ch") or ""
+    def_cid = cont_item.get("cont_cid") or ""
+    pnum = int(cont_item.get("cont_page") or 2)
+    vids = _extract_videos(
+        data,
+        cat_label=lbl,
+        skip_ids=existing_ids,
+        limit=60,
+        default_channel=def_ch,
+        default_channel_id=def_cid,
+    )
+    nxt_tok = _extract_continuation_token(data)
+    if vids and nxt_tok and nxt_tok != tok:
+        vids.append(_make_next_page_item(
+            nxt_tok,
+            endpoint=ep,
+            cat_label=lbl,
+            page_num=pnum + 1,
+            use_auth=use_auth,
+            default_channel=def_ch,
+            default_channel_id=def_cid,
+        ))
+    return vids
+
 
 
 def search_youtube(query, params="", cat_label="YouTube Suche"):
@@ -500,10 +597,49 @@ def search_youtube(query, params="", cat_label="YouTube Suche"):
     if params:
         payload["params"] = params
     data = _post_json("https://www.youtube.com/youtubei/v1/search", payload, ua=WEB_UA)
-    return _extract_videos(data, cat_label=cat_label, limit=30)
+    ch_rows = []
+    if not params:
+        seen_c = set()
+
+        def _walk_ch(o):
+            if len(ch_rows) >= 4:
+                return
+            if isinstance(o, dict):
+                cr = o.get("channelRenderer")
+                if isinstance(cr, dict) and cr.get("channelId"):
+                    cid = cr["channelId"]
+                    if cid not in seen_c:
+                        seen_c.add(cid)
+                        ttl = _runs_text(cr.get("title")) or cid
+                        sub_t = _runs_text(cr.get("subscriberCountText") or cr.get("videoCountText"))
+                        desc_t = _runs_text(cr.get("descriptionSnippet"))
+                        ch_rows.append({
+                            "id": "yt_srch_ch_" + cid,
+                            "name": "Kanal: %s%s" % (ttl, (" (%s)" % sub_t) if sub_t else ""),
+                            "is_action": "open_channel",
+                            "icon_name": "yt_channel.png",
+                            "channelId": cid,
+                            "channel": ttl,
+                            "cat_name": "YouTube-Kanal",
+                            "duration": sub_t or "Kanal",
+                            "logo": _pick_thumb(cr.get("thumbnail"), ""),
+                            "plot": ("%s\n%s\n\n%s" % (ttl, sub_t, desc_t)).strip(),
+                        })
+                for v in o.values():
+                    _walk_ch(v)
+            elif isinstance(o, list):
+                for x in o:
+                    _walk_ch(x)
+
+        _walk_ch(data)
+    vids = _extract_videos(data, cat_label=cat_label, limit=40)
+    nxt_tok = _extract_continuation_token(data)
+    if vids and nxt_tok:
+        vids.append(_make_next_page_item(nxt_tok, endpoint="search", cat_label=cat_label, page_num=2, use_auth=False))
+    return ch_rows + vids
 
 
-def load_channel_videos(channel_id, channel_name=""):
+def load_channel_rss(channel_id, channel_name=""):
     cid = yt_store.to_unicode(channel_id or "").strip()
     if cid.startswith("UC"):
         try:
@@ -548,6 +684,58 @@ def load_channel_videos(channel_id, channel_name=""):
     return []
 
 
+
+
+def load_channel_videos(channel_id, channel_name=""):
+    """Lädt Kanal-Videos über InnerTube (30 Videos pro Seite + beliebig viele Folgeseiten statt 15er-RSS-Limit)."""
+    cid = yt_store.to_unicode(channel_id or "").strip()
+    cname = yt_store.to_unicode(channel_name or "").strip()
+    if cid.startswith("UC"):
+        for params_try in ("EgZ2aWRlb3PyBgQKAjoA", ""):
+            try:
+                payload = {"context": {"client": WEB_CTX}, "browseId": cid}
+                if params_try:
+                    payload["params"] = params_try
+                data = _post_json("https://www.youtube.com/youtubei/v1/browse", payload, ua=WEB_UA)
+                if not cname:
+                    hdr = (data.get("header") or {})
+                    c4 = hdr.get("c4TabbedHeaderRenderer") or {}
+                    ph = ((hdr.get("pageHeaderRenderer") or {}).get("pageTitle")) or ""
+                    cname = yt_store.to_unicode(c4.get("title") or ph or "Kanal").strip()
+                lbl = cname or "Kanal"
+                vids = _extract_videos(
+                    data,
+                    cat_label=lbl,
+                    limit=60,
+                    default_channel=lbl,
+                    default_channel_id=cid,
+                )
+                if vids:
+                    nxt_tok = _extract_continuation_token(data)
+                    if nxt_tok:
+                        vids.append(_make_next_page_item(
+                            nxt_tok,
+                            endpoint="browse",
+                            cat_label=lbl,
+                            page_num=2,
+                            use_auth=False,
+                            default_channel=lbl,
+                            default_channel_id=cid,
+                        ))
+                    return vids
+            except Exception:
+                pass
+        # Fallback auf VLUU Uploads-Playlist
+        try:
+            vluu = "VLUU" + cid[2:]
+            vids = load_browse_videos(vluu, label=cname or "Kanal")
+            if vids:
+                return vids
+        except Exception:
+            pass
+    return load_channel_rss(cid, cname)
+
+
 def load_local_subs_feed():
     subs = yt_store.subscriptions()
     if not subs:
@@ -556,7 +744,7 @@ def load_local_subs_feed():
     lock = threading.Lock()
 
     def w(s):
-        rows = load_channel_videos(s.get("channelId"), s.get("channel") or "")
+        rows = load_channel_rss(s.get("channelId"), s.get("channel") or "")
         with lock:
             bucket.extend(rows)
 
@@ -597,6 +785,9 @@ def load_account_feed():
     res = _extract_videos(data, cat_label="Abo-Feed", limit=60)
     if not res:
         raise RuntimeError("Konto-Abos konnten nicht geladen werden (bitte ggf. neu anmelden).")
+    nxt_tok = _extract_continuation_token(data)
+    if nxt_tok:
+        res.append(_make_next_page_item(nxt_tok, endpoint="browse", cat_label="Abo-Feed", page_num=2, use_auth=True))
     return res
 
 
@@ -751,12 +942,17 @@ def load_account_library():
 
 
 def load_browse_videos(browse_id, label="Playlist"):
-    ctx, ua = _auth_client()
+    use_a = yt_store.has_account()
+    ctx, ua = _auth_client() if use_a else (WEB_CTX, WEB_UA)
     data = _post_json("https://www.youtube.com/youtubei/v1/browse", {
         "context": {"client": ctx},
         "browseId": browse_id,
-    }, ua=ua, use_auth=yt_store.has_account())
-    return _extract_videos(data, cat_label=label, limit=60)
+    }, ua=ua, use_auth=use_a)
+    res = _extract_videos(data, cat_label=label, limit=60)
+    nxt_tok = _extract_continuation_token(data)
+    if res and nxt_tok:
+        res.append(_make_next_page_item(nxt_tok, endpoint="browse", cat_label=label, page_num=2, use_auth=use_a))
+    return res
 
 
 def lan_ip():
@@ -2254,25 +2450,44 @@ def active_dl_count():
         return len(_DL_ACTIVE)
 
 
+def _parse_ffmpeg_out_time(val):
+    try:
+        s = yt_store.to_unicode(val).strip()
+        if not s or s.startswith("N/A") or s.startswith("-"):
+            return 0.0
+        parts = s.split(":")
+        if len(parts) == 3:
+            return int(parts[0]) * 3600.0 + int(parts[1]) * 60.0 + float(parts[2])
+    except Exception:
+        pass
+    return 0.0
+
+
 def active_dl_jobs():
     with _DL_LOCK:
         out = []
         now = time.time()
         for j in _DL_ACTIVE.values():
-            cur_b = 0
+            cur_b = int(j.get("bytes") or 0)
             for cand_p in (j.get("tmp_path"), j.get("path")):
-                if cand_p and os.path.exists(cand_p):
+                fp = yt_store.u8(cand_p) if cand_p else ""
+                if fp and os.path.exists(fp):
                     try:
-                        cur_b = max(cur_b, os.path.getsize(cand_p))
+                        cur_b = max(cur_b, os.path.getsize(fp))
                     except Exception:
                         pass
-            el = max(0.5, now - float(j.get("started_at") or now))
-            kbps = (cur_b / 1024.0) / el if cur_b > 0 else 0.0
+            kbps = float(j.get("kbps") or 0.0)
+            if kbps <= 0.0 and cur_b > 0:
+                el = max(0.5, now - float(j.get("started_at") or now))
+                kbps = (cur_b / 1024.0) / el
+            tot_b = int(j.get("total_bytes") or 0)
+            if tot_b > 0 and cur_b > tot_b:
+                tot_b = cur_b
             out.append({
                 "kind": "yt",
                 "title": j.get("name") or "YouTube",
                 "bytes": cur_b,
-                "total_bytes": int(j.get("total_bytes") or 0),
+                "total_bytes": tot_b,
                 "kbps": kbps,
                 "started_at": j.get("started_at") or now,
             })
@@ -2287,60 +2502,146 @@ def start_download(item, on_done=None):
     with _DL_LOCK:
         if key in _DL_ACTIVE:
             return _DL_ACTIVE[key], "exists"
-        rec_dir = yt_store.default_rec_dir()
-        base = yt_store.safe_filename(item.get("name") or vid)
-        out_path = os.path.join(rec_dir, base + ".mp4")
+        rec_dir = yt_store.u8(yt_store.default_rec_dir())
+        base_u = yt_store.safe_filename(item.get("name") or vid)
+        out_path = os.path.join(rec_dir, yt_store.u8(base_u + ".mp4"))
         i = 2
         while os.path.exists(out_path):
-            out_path = os.path.join(rec_dir, "%s (%d).mp4" % (base, i))
+            out_path = os.path.join(rec_dir, yt_store.u8("%s (%d).mp4" % (base_u, i)))
             i += 1
-        job = {"key": key, "name": item.get("name") or base, "path": out_path, "tmp_path": out_path + ".tmp.mp4", "total_bytes": 0, "started_at": time.time()}
+        tmp_path = out_path + yt_store.u8(".tmp.mp4")
+        job = {
+            "key": key,
+            "name": item.get("name") or base_u,
+            "path": out_path,
+            "tmp_path": tmp_path,
+            "bytes": 0,
+            "total_bytes": 0,
+            "kbps": 0.0,
+            "started_at": time.time(),
+        }
         _DL_ACTIVE[key] = job
 
     def worker():
-        tmp = out_path + ".tmp.mp4"
+        tmp = tmp_path
         try:
-            res = resolve_stream(dict(item), max_h=1080, allow_vp9=False)
+            item_copy = dict(item)
+            res = resolve_stream(item_copy, max_h=1080, allow_vp9=False)
             info = PROXY.get_token(res["token"]) or {}
-            job["total_bytes"] = int((info.get("v_len") or 0) + (info.get("a_len") or 0))
+            known_tot = int((info.get("v_len") or 0) + (info.get("a_len") or 0))
+            dur_s = int(res.get("duration_s") or item_copy.get("duration_s") or 0)
+            job["total_bytes"] = known_tot
             dl_ua = info.get("ua") or IOS_UA
             if res["mode"] == "mux":
                 v_u = "http://127.0.0.1:%d/raw/v/%s" % (res["port"], res["token"])
                 a_u = "http://127.0.0.1:%d/raw/a/%s" % (res["port"], res["token"])
-                cmd = [FFMPEG_BIN, "-nostdin", "-y", "-v", "error", "-i", v_u, "-i", a_u, "-c", "copy", "-movflags", "+faststart", tmp]
+                cmd = [FFMPEG_BIN, "-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1", "-i", v_u, "-i", a_u, "-c", "copy", "-movflags", "+faststart", tmp]
             elif res["mode"] == "hls_mux":
-                cmd = [FFMPEG_BIN, "-nostdin", "-y", "-v", "error", "-user_agent", dl_ua, "-i", info["v_url"], "-user_agent", dl_ua, "-i", info["a_url"], "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", tmp]
+                cmd = [FFMPEG_BIN, "-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1", "-user_agent", dl_ua, "-i", info["v_url"], "-user_agent", dl_ua, "-i", info["a_url"], "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", tmp]
             else:
-                cmd = [FFMPEG_BIN, "-nostdin", "-y", "-v", "error", "-user_agent", dl_ua, "-i", info["hls_url"], "-c", "copy", "-movflags", "+faststart", tmp]
+                cmd = [FFMPEG_BIN, "-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1", "-user_agent", dl_ua, "-i", info["hls_url"], "-c", "copy", "-movflags", "+faststart", tmp]
+            cmd_fs = [yt_store.u8(x) for x in cmd]
             devnull = open(os.devnull, "wb")
-            p = subprocess.Popen(cmd, stdout=devnull, stderr=devnull)
+            p = subprocess.Popen(cmd_fs, stdout=subprocess.PIPE, stderr=devnull)
             devnull.close()
+            last_t = time.time()
+            last_b = 0
+            out_sec = 0.0
+            try:
+                if p.stdout is not None:
+                    while True:
+                        raw_ln = p.stdout.readline()
+                        if not raw_ln:
+                            break
+                        ln = yt_store.to_unicode(raw_ln).strip()
+                        if "=" not in ln:
+                            continue
+                        k_p, v_p = ln.split("=", 1)
+                        k_p = k_p.strip()
+                        v_p = v_p.strip()
+                        if k_p == "total_size" and v_p.isdigit():
+                            cur_sz = int(v_p)
+                            if cur_sz > job["bytes"]:
+                                job["bytes"] = cur_sz
+                        elif k_p == "out_time":
+                            ts_s = _parse_ffmpeg_out_time(v_p)
+                            if ts_s > out_sec:
+                                out_sec = ts_s
+                        elif k_p == "progress":
+                            cur_b = job["bytes"]
+                            if os.path.exists(tmp):
+                                try:
+                                    cur_b = max(cur_b, os.path.getsize(tmp))
+                                    job["bytes"] = cur_b
+                                except Exception:
+                                    pass
+                            now_p = time.time()
+                            if now_p - last_t >= 0.8:
+                                job["kbps"] = max(0.0, ((cur_b - last_b) / 1024.0) / max(0.1, now_p - last_t))
+                                last_t = now_p
+                                last_b = cur_b
+                            if known_tot <= 0 and dur_s > 0 and out_sec >= 1.0 and cur_b > 16384:
+                                frac = min(0.99, max(0.02, out_sec / float(dur_s)))
+                                job["total_bytes"] = max(cur_b + 1024, int(cur_b / frac))
+            except Exception:
+                pass
+            finally:
+                try:
+                    if p.stdout is not None:
+                        p.stdout.close()
+                except Exception:
+                    pass
             rc = p.wait()
             if rc == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 4096:
                 if os.path.exists(out_path):
                     os.remove(out_path)
                 os.rename(tmp, out_path)
-                # Poster & .txt für DMC Movieplayer mitspeichern
+                final_sz = os.path.getsize(out_path)
+                # Poster, .txt & .meta für DMC Movieplayer mitspeichern
                 stem = os.path.splitext(out_path)[0]
-                if item.get("logo"):
+                if item_copy.get("logo"):
                     try:
-                        rsp = urlopen(Request(yt_store.u8(item["logo"]), headers={"User-Agent": WEB_UA}), context=_ssl_ctx(), timeout=8)
+                        rsp = urlopen(Request(yt_store.u8(item_copy["logo"]), headers={"User-Agent": WEB_UA}), context=_ssl_ctx(), timeout=8)
                         img = rsp.read()
                         rsp.close()
                         if img and len(img) > 128:
-                            with open(stem + ".jpg", "wb") as jf:
+                            with open(stem + yt_store.u8(".jpg"), "wb") as jf:
                                 jf.write(img)
                     except Exception:
                         pass
-                if item.get("plot"):
+                plot_u = yt_store.to_unicode(item_copy.get("plot") or "").strip()
+                chan_u = yt_store.to_unicode(item_copy.get("channel") or item_copy.get("cat_name") or "").strip()
+                txt_lines = []
+                if plot_u:
+                    txt_lines.append("Inhalt: %s" % plot_u)
+                if chan_u:
+                    txt_lines.append("Genre: YouTube · %s" % chan_u)
+                if txt_lines:
                     try:
-                        with open(stem + ".txt", "wb") as tf:
-                            tf.write(yt_store.to_unicode(item["plot"]).encode("utf-8", "replace"))
+                        with open(stem + yt_store.u8(".txt"), "wb") as tf:
+                            tf.write(("\n".join(txt_lines) + "\n").encode("utf-8", "replace"))
                     except Exception:
                         pass
+                try:
+                    t_clean = re.sub(r"[\r\n]+", " ", yt_store.to_unicode(item_copy.get("name") or base_u)).strip()
+                    d_clean = re.sub(r"[\r\n]+", " ", plot_u).strip()[:500]
+                    meta_lines = [
+                        "4097:0:1:0:0:0:0:0:0:0:",
+                        t_clean or "YouTube",
+                        d_clean,
+                        str(int(time.time())),
+                        "DMC YouTube",
+                        str(int(max(0, dur_s) * 90000)),
+                        str(int(final_sz)),
+                    ]
+                    with open(out_path + yt_store.u8(".meta"), "wb") as mf:
+                        mf.write(("\n".join(meta_lines) + "\n").encode("utf-8", "replace"))
+                except Exception:
+                    pass
             else:
                 try:
-                    os.remove(tmp)
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
                 except Exception:
                     pass
         except Exception:

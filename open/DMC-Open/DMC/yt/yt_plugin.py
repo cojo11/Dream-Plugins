@@ -5,6 +5,7 @@ Nutzt InnerTube-API + lokalen 512-KB-Range-Proxy + FFmpeg-MPEGTS-Muxer (1080p/72
 """
 from __future__ import division
 import os
+import re
 import threading
 import time
 
@@ -1002,9 +1003,9 @@ class DMCYTMainScreen(Screen):
         self._dl_bar_h = lo["dl_bar_h"]
         self["clock"] = Label("")
 
-        self["cat_list"] = YTList(lo["c1_list_w"], yt_skin.sy(48), font_big=22, font_small=17)
+        self["cat_list"] = YTList(lo["c1_list_w"], yt_skin.sy(50), font_big=24, font_small=21)
         self["col2_title"] = Label("YouTube")
-        self["video_list"] = YTList(lo["c2_list_w"], yt_skin.sy(52), font_big=22, font_small=17)
+        self["video_list"] = YTList(lo["c2_list_w"], yt_skin.sy(54), font_big=24, font_small=21)
 
         self["thumb"] = Pixmap()
         self["det_meta"] = Label("")
@@ -1157,6 +1158,12 @@ class DMCYTMainScreen(Screen):
             self._schedule_detail()
 
     def page_down(self):
+        if self.focus_col == 1 and self.entries:
+            prev_idx = self["video_list"].getSelectedIndex()
+            last_idx = len(self.entries) - 1
+            if prev_idx == last_idx and self.entries[last_idx].get("is_action") == "load_more":
+                self._append_more(self.entries[last_idx])
+                return
         lst = self["cat_list"] if self.focus_col == 0 else self["video_list"]
         self._move_list(lst, "pageDown")
         if self.focus_col == 0:
@@ -1172,6 +1179,13 @@ class DMCYTMainScreen(Screen):
         if self.focus_col == 0 and self.entries:
             self._set_focus_col(1)
             self._schedule_detail()
+        elif self.focus_col == 1 and self.entries:
+            cur = self["video_list"].current_raw()
+            it = cur.get("it") if cur else None
+            if it and it.get("is_action") == "load_more":
+                self._append_more(it)
+            else:
+                self.page_down()
 
     def _open_cat_row(self, idx):
         rows = self["cat_list"].raw_items()
@@ -1320,6 +1334,9 @@ class DMCYTMainScreen(Screen):
         act = it.get("is_action")
         if act == "noop_info":
             return
+        if act == "load_more":
+            self._append_more(it)
+            return
         if act == "new_search":
             self.open_search()
             return
@@ -1391,6 +1408,49 @@ class DMCYTMainScreen(Screen):
         self._refresh_rows()
         self._schedule_detail()
 
+    def _real_entry_count(self, items):
+        return len([x for x in (items or []) if not x.get("is_back") and x.get("is_action") != "load_more"])
+
+    def _append_more(self, cont_item):
+        if getattr(self, "_loading_more", False):
+            return
+        self._loading_more = True
+        pnum = int(cont_item.get("cont_page") or 2)
+        prev_hdr = self["col2_title"].getText()
+        base_hdr = re.sub(r"\s*\(\d+\)\s*$", "", yt_store.to_unicode(prev_hdr)).strip()
+        self["col2_title"].setText(yt_store.u8("%s · Lade Seite %d …" % (base_hdr, pnum)))
+        my_seq = self._load_seq
+        existing_ids = set(x.get("videoId") for x in (self.entries or []) if x.get("videoId"))
+
+        def worker():
+            try:
+                more = yt_api.load_continuation(cont_item, existing_ids=existing_ids)
+                err = None
+            except Exception as e:
+                more, err = [], str(e)
+
+            def done():
+                self._loading_more = False
+                if my_seq != self._load_seq:
+                    return
+                if err or not more:
+                    self["col2_title"].setText(prev_hdr)
+                    msg = ("Fehler beim Nachladen: %s" % yt_store.u8(err)) if err else "Keine weiteren Videos auf diesem Kanal / in dieser Liste."
+                    self.session.open(MessageBox, msg, MessageBox.TYPE_INFO, timeout=2)
+                    return
+                kept = [x for x in self.entries if x is not cont_item and x.get("is_action") != "load_more"]
+                first_new_idx = len(kept)
+                self.entries = kept + more
+                self["col2_title"].setText(yt_store.u8("%s (%d)" % (base_hdr, self._real_entry_count(self.entries))))
+                self._refresh_rows(keep_idx=min(first_new_idx, len(self.entries) - 1))
+                self._schedule_detail()
+
+            run_ui(done)
+
+        t = threading.Thread(target=worker)
+        t.daemon = True
+        t.start()
+
     def _push_and_load(self, title, loader_fn):
         self.nav_stack.append((self["col2_title"].getText(), self.entries, self["video_list"].getSelectedIndex()))
         self._load_seq += 1
@@ -1413,7 +1473,7 @@ class DMCYTMainScreen(Screen):
                     return
                 back_it = {"name": "... Zurück", "is_back": True}
                 self.entries = [back_it] + res
-                self["col2_title"].setText("%s (%d)" % (yt_store.u8(title), len(res)))
+                self["col2_title"].setText("%s (%d)" % (yt_store.u8(title), self._real_entry_count(res)))
                 self._refresh_rows(keep_idx=1 if res else 0)
                 self._set_focus_col(1)
                 self._schedule_detail()

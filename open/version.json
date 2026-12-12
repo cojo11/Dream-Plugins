@@ -1,5 +1,5 @@
 {
-  "version": "3.9",
-  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_3.9_all.ipk",
-  "changelog": "• Live-Download-Status-Balken oben in der Kopfleiste (Prozentanzeige, geladene MB/GB & Geschwindigkeit)\n• Movieplayer erweitert: Dateigröße & echte Spielzeit direkt unter dem Poster + Gesamtgröße & verfügbarer Speicher oben in der Leiste (exklusiv im Movieplayer)\n• GitHub-Cloud-EPG als Hauptquelle (DE, AT, CH, NL, BE & TR) + DreamOS InfoBar-Fix"
+  "version": "4.0",
+  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_4.0_all.ipk",
+  "changelog": "• YouTube-Seitenblättern (30 Videos/Seite + „» Nächste Seite laden“ in Kanälen, Playlists, Abos & Suche)\n• YouTube- & Mediathek-MP4-Downloads: Umlaut-Sicherheit (Ä/Ö/Ü/ß) + echte Live-Prozentanzeige, MB/s & Poster/.txt/.meta\n• Bessere 55\"+ TV-Lesbarkeit: Schriftgröße global +7 % & Unterkategorien links deutlich größer in reinem Weiß"
 }

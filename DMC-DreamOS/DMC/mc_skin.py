@@ -55,7 +55,7 @@ def sy(val):
 
 def sf(val):
     _, h = desktop_wh()
-    return max(14, int(round(val * (h / 1080.0))))
+    return max(15, int(round(val * 1.07 * (h / 1080.0))))
 
 
 def _scrollbar_attrs():
@@ -79,9 +79,9 @@ def main_layout():
     body_h = h - body_y - foot_h - sy(4)
 
     c1_x = sx(8)
-    c1_w = sx(370)
+    c1_w = sx(394)
     c2_x = c1_x + c1_w + sx(10)
-    c2_w = sx(780)
+    c2_w = sx(768)
     c3_x = c2_x + c2_w + sx(12)
     c3_w = w - c3_x - sx(14)
 
@@ -115,7 +115,7 @@ def build_main_skin():
     poster_y = body_y + sy(12)
 
     meta_y = body_y + poster_box_h + sy(4)
-    meta_h = sy(108)
+    meta_h = sy(114)
     desc_y = meta_y + meta_h + sy(12)
     desc_h = max(sy(180), body_y + body_h - desc_y - sy(10))
 
@@ -180,13 +180,13 @@ def build_main_skin():
         w, h,
         w, top_h,
         top_h, w,
-        sx(18), sy(8), sx(490), sy(48), sf(26),
-        sx(514), sy(10), sx(376), sy(44), sf(21),
-        sx(896), sy(10), sx(526), sy(44), sf(20),
-        sx(896), sy(4), sx(526), sy(34), sf(19),
-        sx(936), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
-        sx(936), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
-        w - sx(490), sy(10), sx(472), sy(44), sf(23),
+        sx(18), sy(8), sx(524), sy(48), sf(26),
+        sx(546), sy(10), sx(342), sy(44), sf(21),
+        sx(892), sy(10), sx(512), sy(44), sf(20),
+        sx(892), sy(4), sx(512), sy(34), sf(19),
+        sx(925), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        sx(925), sy(43), lo["dl_bar_w"], lo["dl_bar_h"],
+        w - sx(512), sy(10), sx(494), sy(44), sf(23),
 
         c1_x, body_y, c1_w, body_h,
         c1_x + sx(4), body_y + sy(2), lo["c1_list_w"], body_h - sy(4), sb_attr,
@@ -204,8 +204,8 @@ def build_main_skin():
         poster_x, poster_y, poster_w, poster_h,
         c3_x, meta_y, c3_w, meta_h,
         c3_x, meta_y, c3_w,
-        c3_x + sx(16), meta_y + sy(6), c3_w - sx(32), sy(34), sf(22),
-        c3_x + sx(16), meta_y + sy(42), c3_w - sx(32), sy(58), sf(27),
+        c3_x + sx(16), meta_y + sy(5), c3_w - sx(32), sy(38), sf(22),
+        c3_x + sx(16), meta_y + sy(45), c3_w - sx(32), sy(64), sf(27),
         c3_x + sx(16), desc_y, c3_w - sx(32), desc_h, sf(24),
 
         foot_y - sy(2), w,
@@ -213,12 +213,12 @@ def build_main_skin():
         sx(24), bar_off, sx(6), bar_h,
         sx(38), foot_y + sy(6), sx(170), foot_h - sy(12), sf(22),
         sx(218), bar_off, sx(6), bar_h,
-        sx(232), foot_y + sy(6), sx(190), foot_h - sy(12), sf(22),
-        sx(432), bar_off, sx(6), bar_h,
-        sx(446), foot_y + sy(6), sx(160), foot_h - sy(12), sf(22),
-        sx(616), bar_off, sx(6), bar_h,
-        sx(630), foot_y + sy(6), sx(210), foot_h - sy(12), sf(22),
-        sx(850), foot_y + sy(6), w - sx(872), foot_h - sy(12), sf(19),
+        sx(232), foot_y + sy(6), sx(214), foot_h - sy(12), sf(22),
+        sx(456), bar_off, sx(6), bar_h,
+        sx(470), foot_y + sy(6), sx(165), foot_h - sy(12), sf(22),
+        sx(645), bar_off, sx(6), bar_h,
+        sx(659), foot_y + sy(6), sx(215), foot_h - sy(12), sf(22),
+        sx(880), foot_y + sy(6), w - sx(902), foot_h - sy(12), sf(19),
     )
 
 
@@ -313,8 +313,8 @@ def build_player_skin():
     sep3_x = w - tech_w
     sep2_x = sep3_x - clk_w
     epg_w = sep2_x - epg_x - sx(18)
-    t_w = sx(120)
-    rem_w = sx(130)
+    t_w = sx(130)
+    rem_w = sx(144)
     title_w = max(sx(200), epg_w - t_w - rem_w - sx(16))
 
     tx = sep3_x + sx(16)
@@ -463,9 +463,9 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
             box_bg = 0x00182228
             box_border = 0x006A89A7
             box_col = COL_TEXT
-        pad_x = sx(18)
-        pad_top = sy(4)
-        box_h = max(sy(30), height - sy(6))
+        pad_x = sx(12)
+        pad_top = sy(2)
+        box_h = max(sy(32), height - sy(4))
         return [
             obj,
             MultiContentEntryText(
@@ -507,7 +507,7 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
             sb_w = 0
             sb_c = COL_CARD
         else:
-            scol = 0x00CFD8DF
+            scol = COL_TEXT
             sbg = COL_CARD
             sb_w = 0
             sb_c = COL_CARD
@@ -525,8 +525,8 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
                 backcolor_sel=COL_CARD,
             ),
             MultiContentEntryText(
-                pos=(sx(18), sy(1)),
-                size=(width - sx(36), height - sy(2)),
+                pos=(sx(6), sy(1)),
+                size=(width - sx(12), height - sy(2)),
                 font=1,
                 flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER,
                 text=txt,

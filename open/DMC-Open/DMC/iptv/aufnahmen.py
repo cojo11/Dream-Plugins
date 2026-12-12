@@ -469,7 +469,7 @@ def _write_emc_txt(filepath, ch, info=None, desc=""):
             return
         txt_path = _stem_of(filepath) + i18n.u8(".txt")
         with open(txt_path, "wb") as f:
-            f.write(i18n.as_bytes("\n".join(lines) + "\n"))
+            f.write(("\n".join(lines) + "\n").encode("utf-8", "replace"))
     except Exception:
         pass
 
@@ -1008,7 +1008,7 @@ def probe_video_duration_sec(filepath, fsize=None, mtime=None):
         if cached is not None:
             return cached
 
-        low = p.lower()
+        low = i18n.to_unicode(filepath).lower()
         sec = 0
 
         # 1) MKV / WebM: EBML Segment -> Info (0x1549A966), SeekHead-Referenz (0x53AB84) überspringen
@@ -1332,7 +1332,7 @@ def scan_local_movies(custom_dir=None):
         return []
 
     for fn in names:
-        low = fn.lower()
+        low = i18n.to_unicode(fn).lower()
         if not any(low.endswith(ext) for ext in VIDEO_EXTS):
             continue
         full_p = os.path.join(rec_dir, fn)
@@ -1587,7 +1587,7 @@ def enrich_local_movie(ch, custom_query=None, srv=None, all_cats=None, force=Tru
     """Laedt nachtraeglich Poster (.jpg) & Inhalt (.txt) fuer eine lokale Datei."""
     if not ch:
         return False, False, False, ""
-    filepath = ch.get("url") or ""
+    filepath = i18n.u8(ch.get("url") or "")
     if not filepath or not os.path.isfile(filepath):
         return False, False, False, ""
     stem = _stem_of(filepath)
@@ -1639,10 +1639,10 @@ def enrich_local_movie(ch, custom_query=None, srv=None, all_cats=None, force=Tru
 def get_trash_dir(custom_dir=None):
     cur_dir = i18n.u8(get_browse_dir(custom_dir))
     for name in ("trashcan", ".trashcan", ".Trash"):
-        cand = os.path.join(cur_dir, name)
+        cand = os.path.join(cur_dir, i18n.u8(name))
         if os.path.isdir(cand):
             return cand
-    return os.path.join(cur_dir, "trashcan")
+    return os.path.join(cur_dir, i18n.u8("trashcan"))
 
 
 def trash_info(custom_dir=None):
@@ -1656,7 +1656,7 @@ def trash_info(custom_dir=None):
         for root, _dirs, files in os.walk(tdir):
             for fn in files:
                 total_files += 1
-                if any(fn.lower().endswith(ext) for ext in VIDEO_EXTS):
+                if any(i18n.to_unicode(fn).lower().endswith(ext) for ext in VIDEO_EXTS):
                     movie_cnt += 1
                 fp = os.path.join(root, fn)
                 try:
@@ -1684,17 +1684,17 @@ def move_to_trash(ch, custom_dir=None):
     moved_main = False
     cands = [
         fp,
-        stem + ".txt",
-        fp + ".meta",
-        stem + ".jpg",
-        stem + ".png",
-        fp + ".jpg",
-        fp + ".png",
-        stem + "_md.jpg",
-        fp + ".eit",
-        fp + ".cuts",
-        fp + ".ap",
-        fp + ".sc",
+        stem + i18n.u8(".txt"),
+        fp + i18n.u8(".meta"),
+        stem + i18n.u8(".jpg"),
+        stem + i18n.u8(".png"),
+        fp + i18n.u8(".jpg"),
+        fp + i18n.u8(".png"),
+        stem + i18n.u8("_md.jpg"),
+        fp + i18n.u8(".eit"),
+        fp + i18n.u8(".cuts"),
+        fp + i18n.u8(".ap"),
+        fp + i18n.u8(".sc"),
     ]
     for src in cands:
         if not os.path.isfile(src):
@@ -1762,7 +1762,7 @@ def delete_local_movie(ch):
     """Loescht eine lokale Aufnahme/Datei inkl. Poster- und Info-Dateien."""
     if not ch:
         return False
-    fp = (ch.get("url") or "").strip()
+    fp = i18n.u8((ch.get("url") or "").strip())
     if not fp or not os.path.exists(fp):
         return False
     stem, _ext = os.path.splitext(fp)
@@ -1773,17 +1773,17 @@ def delete_local_movie(ch):
     except Exception:
         return False
     for cand in (
-        stem + ".txt",
-        fp + ".meta",
-        stem + ".jpg",
-        stem + ".png",
-        fp + ".jpg",
-        fp + ".png",
-        stem + "_md.jpg",
-        fp + ".eit",
-        fp + ".cuts",
-        fp + ".ap",
-        fp + ".sc",
+        stem + i18n.u8(".txt"),
+        fp + i18n.u8(".meta"),
+        stem + i18n.u8(".jpg"),
+        stem + i18n.u8(".png"),
+        fp + i18n.u8(".jpg"),
+        fp + i18n.u8(".png"),
+        stem + i18n.u8("_md.jpg"),
+        fp + i18n.u8(".eit"),
+        fp + i18n.u8(".cuts"),
+        fp + i18n.u8(".ap"),
+        fp + i18n.u8(".sc"),
     ):
         try:
             if os.path.isfile(cand):

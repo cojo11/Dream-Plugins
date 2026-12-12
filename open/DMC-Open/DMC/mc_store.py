@@ -31,7 +31,7 @@ LEGACY_FLASH_CACHE_DIRS = (
     "/data/lineamediacenter",
     "/etc/enigma2/lineamediacenter",
 )
-DMC_VERSION = "3.9"
+DMC_VERSION = "4.0"
 DMC_PLUGIN_NAME = "DMC"
 DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
 _LOCK = threading.Lock()
@@ -104,15 +104,16 @@ def default_rec_dir():
             if os.path.isfile(lp):
                 with open(lp, "rb") as f:
                     cfg = json.loads(f.read().decode("utf-8"))
-                rd = (cfg.get("rec_dir") or "").strip()
+                rd = u8((cfg.get("rec_dir") or "").strip())
                 if rd and os.path.isdir(rd):
                     return rd
         except Exception:
             pass
     for d in ("/media/hdd/movie", "/media/hdd", "/media/usb/movie", "/media/usb"):
-        if os.path.isdir(d):
-            return d
-    return "/tmp"
+        dp = u8(d)
+        if os.path.isdir(dp):
+            return dp
+    return u8("/tmp")
 
 
 def _load():

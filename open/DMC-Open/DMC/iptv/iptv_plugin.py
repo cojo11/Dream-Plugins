@@ -2610,7 +2610,7 @@ class LineaMainScreen(Screen):
         self._cur_view_base_title = ""
         self._cur_raw_vod_items = None
 
-        self["brand"] = Label(i18n.T("app_name") + " v1.23")
+        self["brand"] = Label(i18n.T("app_name") + " v1.24")
         _lo = ui_skin.main_layout()
         self._dl_bar_w = _lo["dl_bar_w"]
         self._dl_bar_h = _lo["dl_bar_h"]
@@ -2620,9 +2620,9 @@ class LineaMainScreen(Screen):
         self["dl_bar_bg"] = Label("")
         self["dl_bar_fg"] = Label("")
         self["clock"] = Label("")
-        self["cat_list"] = LineaList(_lo["c1_list_w"], ui_skin.sy(52), font_big=22, font_small=17)
+        self["cat_list"] = LineaList(_lo["c1_list_w"], ui_skin.sy(54), font_big=24, font_small=21)
         self["col2_title"] = Label(i18n.T("all_channels"))
-        self["ch_list"] = LineaList(_lo["c2_list_w"], ui_skin.sy(52), font_big=22, font_small=17)
+        self["ch_list"] = LineaList(_lo["c2_list_w"], ui_skin.sy(54), font_big=24, font_small=21)
 
         self["logo"] = Pixmap()
         self["epg_chan"] = Label("")
