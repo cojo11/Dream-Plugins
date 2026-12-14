@@ -506,14 +506,25 @@ def _prepare_vod_sidecars(job):
         info = dict(job.get("_info") or ch.get("_vod_info") or {})
         if (not info) and ch.get("type") == "vod" and ch.get("movie_id") and srv:
             try:
-                info = iptv_api.load_vod_info(srv, ch["movie_id"]) or {}
+                info = iptv_api.load_vod_info(srv, ch["movie_id"], title_hint=ch.get("name") or "") or {}
                 if info:
                     ch["_vod_info"] = info
             except Exception:
                 info = {}
         plot = i18n.to_unicode(info.get("plot") or job.get("desc") or ch.get("plot") or "").strip()
         if plot:
+            plot = iptv_api.translate_to_german(plot)
+            info["plot"] = plot
             job["desc"] = i18n.u8(plot)
+        elif ch.get("name"):
+            fb = iptv_api.lookup_fallback_plot_de(ch.get("name") or "", kind="series" if ch.get("series_id") else "vod")
+            if fb.get("plot"):
+                info["plot"] = fb["plot"]
+                job["desc"] = i18n.u8(fb["plot"])
+            if not info.get("cover") and fb.get("cover"):
+                info["cover"] = fb["cover"]
+        if info.get("genre"):
+            info["genre"] = iptv_api.translate_genre_de(info["genre"])
         _write_meta(
             job["path"],
             "4097:0:1:0:0:0:0:0:0:0:",
@@ -1482,7 +1493,7 @@ def _wiki_search_summary(lang, query_u):
             su = "https://%s.wikipedia.org/w/api.php?action=query&list=search&srsearch=%s&srlimit=4&format=json" % (
                 lang, url_quote(i18n.u8(q))
             )
-            data = iptv_api.fetch_json(su, timeout=8)
+            data = iptv_api._wiki_json(su, timeout=8)
             hits = (data.get("query") or {}).get("search") or []
             if not hits:
                 continue
@@ -1497,7 +1508,7 @@ def _wiki_search_summary(lang, query_u):
             sum_u = "https://%s.wikipedia.org/api/rest_v1/page/summary/%s" % (
                 lang, url_quote(i18n.u8(pick.replace(" ", "_")))
             )
-            sm = iptv_api.fetch_json(sum_u, timeout=8)
+            sm = iptv_api._wiki_json(sum_u, timeout=8)
             ext = i18n.to_unicode(sm.get("extract") or "").strip()
             img = ((sm.get("originalimage") or {}).get("source")
                    or (sm.get("thumbnail") or {}).get("source") or "")
@@ -1579,6 +1590,11 @@ def _lookup_movie_online(title_query, year_hint=""):
             res["plot"] = ext_en
         if not res.get("cover") and img_en:
             res["cover"] = img_en
+
+    if res.get("plot"):
+        res["plot"] = iptv_api.translate_to_german(res["plot"])
+    if res.get("genre"):
+        res["genre"] = iptv_api.translate_genre_de(res["genre"])
 
     return res
 

@@ -139,16 +139,30 @@ def download_and_install_deb(deb_url):
         out_b, _ = p.communicate()
         out_txt = (out_b or b"").decode("utf-8", "replace")
         if p.returncode != 0:
-            # Fehlende Abhängigkeiten automatisch vom Feed auflösen
-            p2 = subprocess.Popen(
-                [mc_store.u8("sh"), mc_store.u8("-c"), mc_store.u8("apt-get update && apt-get -f install -y")],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
+            # KEIN "apt-get -f install" mehr: das entfernt auf DreamOS Pakete
+            # (dosfstools, e2fsprogs-tune2fs, pigz, tar, xz), um Abhaengigkeiten
+            # zu "reparieren". Stattdessen nur die fehlenden Pakete nachziehen,
+            # und zwar mit --no-remove, damit nichts deinstalliert wird.
+            fehlt = []
+            for zeile in out_txt.splitlines():
+                z = zeile.strip()
+                if z.startswith("depends on ") and ";" in z:
+                    fehlt.append(z.split("depends on ", 1)[1].split(";")[0].strip())
+                elif "unerfuellte Abhaengigkeiten" in z or "unmet dependencies" in z:
+                    pass
+            fehlt = [x for x in fehlt if x]
+            if fehlt:
+                cmd = "apt-get install -y --no-remove " + " ".join(fehlt)
+                p2 = subprocess.Popen(
+                    [mc_store.u8("sh"), mc_store.u8("-c"), mc_store.u8(cmd)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                )
+                out2_b, _ = p2.communicate()
+                out_txt += "\n" + (out2_b or b"").decode("utf-8", "replace")
+            raise RuntimeError(
+                "dpkg-Fehler (nichts wurde entfernt):\n%s" % out_txt[-500:]
             )
-            out2_b, _ = p2.communicate()
-            out_txt += "\n" + (out2_b or b"").decode("utf-8", "replace")
-            if p2.returncode != 0:
-                raise RuntimeError("dpkg-Fehler:\n%s" % out_txt[-350:])
     finally:
         try:
             if os.path.exists(TMP_DEB):

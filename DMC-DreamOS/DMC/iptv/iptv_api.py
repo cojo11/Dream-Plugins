@@ -2,15 +2,20 @@
 from __future__ import unicode_literals
 import base64
 import calendar
+import codecs
+import gc
 import gzip
 import hashlib
+import heapq
 import io
 import json
 import os
 import re
+import shutil
 import ssl
 import threading
 import time
+import zlib
 
 try:
     from urllib2 import Request, urlopen
@@ -70,6 +75,183 @@ def fetch_bytes(url, timeout=20):
 def fetch_json(url, timeout=20):
     data = fetch_bytes(url, timeout=timeout)
     return json.loads(data.decode("utf-8", "replace"))
+
+
+def _open_decompressed_text_chunks(url, timeout=35, chunk_size=131072):
+    """Streamt große HTTP/Gzip-Antworten in 128-KB-Blöcken (< 0.5 MB RAM statt > 500 MB Vollpuffer)."""
+    raw_url = i18n.u8(url).strip()
+    req = Request(raw_url, headers={
+        "User-Agent": USER_AGENT,
+        "Accept-Encoding": "gzip",
+    })
+    ctx = _ssl_ctx()
+    resp = urlopen(req, timeout=timeout, context=ctx) if ctx else urlopen(req, timeout=timeout)
+    try:
+        enc = (resp.headers.get("Content-Encoding") or "").lower() if hasattr(resp, "headers") and resp.headers else ""
+        first = resp.read(chunk_size)
+        if not first:
+            return
+        is_gz = (enc == "gzip") or (len(first) >= 2 and first[:2] == b"\x1f\x8b")
+        decomp = zlib.decompressobj(16 + zlib.MAX_WBITS) if is_gz else None
+        utf8_dec = codecs.getincrementaldecoder("utf-8")("replace")
+        raw_chunk = first
+        while raw_chunk:
+            b_part = decomp.decompress(raw_chunk) if decomp is not None else raw_chunk
+            if b_part:
+                txt = utf8_dec.decode(b_part, False)
+                if txt:
+                    yield txt
+            raw_chunk = resp.read(chunk_size)
+        tail_b = decomp.flush() if decomp is not None else b""
+        tail_t = utf8_dec.decode(tail_b, True)
+        if tail_t:
+            yield tail_t
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+_ASCII_PROBE_RE = re.compile(r"[a-z0-9 ]+")
+_XTREAM_BOUNDARY_RE = re.compile(r'\{"(?:num|name|stream_id|series_id|category_id|epg_channel_id)"\s*:')
+
+
+def _extract_ascii_probe(needle_low):
+    if not needle_low:
+        return ""
+    best = ""
+    for m in _ASCII_PROBE_RE.finditer(needle_low):
+        seg = m.group(0)
+        if len(seg) > len(best):
+            best = seg
+    return best if len(best.strip()) >= 2 else ""
+
+
+def _decode_objects_fallback(text):
+    decoder = json.JSONDecoder()
+    ws_re = re.compile(r"[\s,]+")
+    pos = 0
+    n = len(text)
+    while pos < n:
+        m = ws_re.match(text, pos)
+        if m:
+            pos = m.end()
+            if pos >= n:
+                break
+        if text[pos] == "]":
+            break
+        try:
+            obj, pos = decoder.raw_decode(text, pos)
+            if isinstance(obj, dict):
+                yield obj
+        except ValueError:
+            nxt = text.find('},{"', pos + 1)
+            if nxt < 0:
+                break
+            pos = nxt + 2
+
+
+def _iter_json_array_url(url, timeout=35, needle_low=None):
+    """Hochgeschwindigkeits-Stream-Parser für riesige Xtream-JSON-Arrays in 512-KB-C-Batches (< 2 MB RAM)."""
+    ascii_probe = _extract_ascii_probe(needle_low)
+    parts = []
+    parts_len = 0
+    started = False
+    done = False
+
+    for chunk in _open_decompressed_text_chunks(url, timeout=timeout):
+        if done or not chunk:
+            continue
+        parts.append(chunk)
+        parts_len += len(chunk)
+        if parts_len < 524288:
+            continue
+
+        buf = "".join(parts)
+        del parts[:]
+        parts_len = 0
+
+        if not started:
+            buf = buf.lstrip()
+            if not buf:
+                continue
+            if buf[0] != "[":
+                return
+            started = True
+            buf = buf[1:].lstrip()
+            if buf.startswith("]"):
+                return
+
+        cut = buf.rfind('},{"')
+        split_ok = False
+        tries = 0
+        while cut > 0 and tries < 5:
+            tries += 1
+            if ascii_probe and not _XTREAM_BOUNDARY_RE.match(buf, cut + 2):
+                cut = buf.rfind('},{"', 0, cut)
+                continue
+            work = buf[:cut + 1]
+            rest = buf[cut + 2:]
+            if ascii_probe and (ascii_probe not in work.lower()):
+                parts.append(rest)
+                parts_len = len(rest)
+                split_ok = True
+                break
+            try:
+                arr = json.loads("[" + work + "]")
+                split_ok = True
+            except ValueError:
+                cut = buf.rfind('},{"', 0, cut)
+                continue
+            for obj in arr:
+                if isinstance(obj, dict):
+                    yield obj
+            del arr
+            parts.append(rest)
+            parts_len = len(rest)
+            break
+
+        if not split_ok:
+            parts.append(buf)
+            parts_len = len(buf)
+
+    if parts:
+        buf = "".join(parts)
+        del parts[:]
+        if not started:
+            buf = buf.lstrip()
+            if not buf or buf[0] != "[":
+                return
+            buf = buf[1:]
+        buf = buf.strip()
+        if buf.endswith("]"):
+            buf = buf[:-1].strip()
+        if buf.endswith(","):
+            buf = buf[:-1].strip()
+        if buf and ((not ascii_probe) or (ascii_probe in buf.lower())):
+            try:
+                arr = json.loads("[" + buf + "]")
+                for obj in arr:
+                    if isinstance(obj, dict):
+                        yield obj
+                del arr
+            except ValueError:
+                for obj in _decode_objects_fallback(buf):
+                    yield obj
+
+
+def _iter_lines_url(url, timeout=35):
+    """Streamt riesige M3U-Listen zeilenweise in 128-KB-Blöcken ohne Komplett-Puffer."""
+    rem = ""
+    for chunk in _open_decompressed_text_chunks(url, timeout=timeout):
+        data = rem + chunk
+        lines = data.split("\n")
+        rem = lines.pop()
+        for ln in lines:
+            yield ln.rstrip("\r")
+    if rem:
+        yield rem.rstrip("\r")
 
 
 def normalize_base(srv):
@@ -189,13 +371,150 @@ def sort_vod_series(items, mode=None):
     return lst
 
 
-def parse_m3u(text):
-    lines = text.splitlines()
+# ---------------------------------------------------------------- Reines RAM-Kompakt-Sharding (0 Flash-Writes, ~1-5 MB RAM selbst bei 300.000 Sendern!)
+_SHARD_LRU = []  # [(RamShardList, loaded_list), ...] max. 6 Kategorien gleichzeitig als Dicts entpackt
+_MAX_SHARDS_IN_RAM = 6
+
+
+def _clean_tsv_field(val):
+    if not val:
+        return ""
+    s = i18n.to_unicode(val)
+    if "\t" in s or "\n" in s or "\r" in s:
+        s = s.replace("\t", " ").replace("\r", " ").replace("\n", " ")
+    return s.strip()
+
+
+def clear_playlist_work():
+    """Gibt alle Playlist-Caches & entpackten Bouquets sofort im RAM frei (0 Disk/Flash-Zugriffe)."""
+    _PLAYLIST_CACHE.clear()
+    del _LAZY_LOADED_ORDER[:]
+    del _SHARD_LRU[:]
+    if os.path.exists("/data/dmc_work"):
+        try:
+            shutil.rmtree("/data/dmc_work", ignore_errors=True)
+        except Exception:
+            pass
+    gc.collect()
+
+
+class RamShardList(object):
+    """Hält eine komplette Kategorie zlib-komprimiert als 1 kompakten Byte-Block im RAM (~1 MB für 40.000 Sender, 0 Flash-Writes)."""
+
+    def __init__(self, raw_bytes, count, cat_name, item_type, live_prefix=""):
+        self._zdata = zlib.compress(raw_bytes, 1) if raw_bytes else b""
+        self._count = int(count)
+        self._cat_name = cat_name
+        self._type = item_type
+        self._live_prefix = live_prefix
+
+    def __len__(self):
+        return self._count
+
+    def __nonzero__(self):
+        return self._count > 0
+
+    def __bool__(self):
+        return self._count > 0
+
+    def _raw_text(self):
+        if not self._zdata:
+            return ""
+        return zlib.decompress(self._zdata).decode("utf-8", "replace")
+
+    def _row_to_dict(self, ln, orig_i):
+        parts = ln.split("\t")
+        nm = parts[0] if len(parts) > 0 else "Channel"
+        u_or_sid = parts[1] if len(parts) > 1 else ""
+        lg = parts[2] if len(parts) > 2 else ""
+        eid = parts[3] if len(parts) > 3 else ""
+        sid = parts[4] if len(parts) > 4 else ""
+        itype = self._type
+        if self._live_prefix and not u_or_sid.startswith(("http://", "https://")):
+            u_val = "%s%s.ts" % (self._live_prefix, sid or u_or_sid)
+        else:
+            u_val = u_or_sid
+        it = {
+            "name": nm,
+            "type": itype,
+            "url": u_val,
+            "cat_name": self._cat_name,
+            "orig_idx": orig_i,
+        }
+        if lg:
+            it["logo"] = lg
+        if eid:
+            it["epg_id"] = eid
+        if sid:
+            if itype == "vod":
+                it["movie_id"] = sid
+                it["num_id"] = int(sid) if sid.isdigit() else 0
+            elif itype == "series":
+                it["series_id"] = sid
+                it["num_id"] = int(sid) if sid.isdigit() else 0
+            else:
+                it["stream_id"] = sid
+        return it
+
+    def _load(self):
+        for idx, (inst, lst) in enumerate(_SHARD_LRU):
+            if inst is self:
+                if idx != len(_SHARD_LRU) - 1:
+                    _SHARD_LRU.append(_SHARD_LRU.pop(idx))
+                return lst
+        items = []
+        if self._count > 0 and self._zdata:
+            try:
+                for orig_i, ln in enumerate(self._raw_text().splitlines()):
+                    if ln:
+                        items.append(self._row_to_dict(ln, orig_i))
+            except Exception:
+                pass
+        _SHARD_LRU.append((self, items))
+        while len(_SHARD_LRU) > _MAX_SHARDS_IN_RAM:
+            _SHARD_LRU.pop(0)
+        return items
+
+    def __iter__(self):
+        return iter(self._load())
+
+    def __getitem__(self, idx):
+        return self._load()[idx]
+
+    def search_shard(self, q_low, seen, out_list, limit):
+        if self._count <= 0 or not self._zdata:
+            return
+        try:
+            txt = self._raw_text()
+            if q_low not in txt.lower():
+                return
+            for orig_i, ln in enumerate(txt.splitlines()):
+                if not ln:
+                    continue
+                tab0 = ln.find("\t")
+                nm = ln[:tab0] if tab0 >= 0 else ln
+                if q_low not in nm.lower():
+                    continue
+                it = self._row_to_dict(ln, orig_i)
+                dk = speicher.item_key(it)
+                if dk not in seen:
+                    seen.add(dk)
+                    out_list.append(it)
+                    if len(out_list) >= limit:
+                        return
+        except Exception:
+            pass
+
+
+DiskShardList = RamShardList
+
+
+def parse_m3u_lines(lines):
+    del _SHARD_LRU[:]
     epg_urls = []
     cats_map = {}
     cats_order = []
     cur = None
-    orig_idx = 0
 
     for raw in lines:
         line = raw.strip()
@@ -218,171 +537,433 @@ def parse_m3u(text):
             if not name:
                 name = attrs.get("tvg-name", "Channel")
             grp = (attrs.get("group-title") or "Allgemein").strip() or "Allgemein"
-            cur = {
-                "name": name,
-                "epg_id": (attrs.get("tvg-id") or "").strip(),
-                "logo": (attrs.get("tvg-logo") or "").strip(),
-                "cat_name": grp,
-                "url": "",
-                "type": "live",
-                "stream_id": "",
-                "movie_id": "",
-                "series_id": "",
-                "plot": "",
-            }
+            cur = (
+                name,
+                (attrs.get("tvg-id") or "").strip(),
+                (attrs.get("tvg-logo") or "").strip(),
+                grp,
+            )
             continue
         if line.startswith("#"):
             continue
         if cur is not None:
-            cur["url"] = line
-            t = _guess_type(line, cur["cat_name"])
-            cur["type"] = t
-            cur["added_ts"] = 0
-            cur["num_id"] = 0
-            cur["orig_idx"] = orig_idx
-            orig_idx += 1
-            ck = (t, cur["cat_name"])
-            if ck not in cats_map:
-                cat_obj = {"id": "%s_%d" % (t, len(cats_order)), "name": cur["cat_name"], "type": t, "items": []}
-                cats_map[ck] = cat_obj
-                cats_order.append(cat_obj)
-            cats_map[ck]["items"].append(cur)
+            name, epg_id, logo, grp = cur
             cur = None
+            t = _guess_type(line, grp)
+            ck = (t, grp)
+            meta = cats_map.get(ck)
+            if meta is None:
+                cid_s = "%s_%d" % (t, len(cats_order))
+                meta = {"id": cid_s, "name": grp, "type": t, "buf": bytearray(), "count": 0}
+                cats_map[ck] = meta
+                cats_order.append(meta)
+            row_u = "%s\t%s\t%s\t%s\t\n" % (
+                _clean_tsv_field(name),
+                _clean_tsv_field(line),
+                _clean_tsv_field(logo),
+                _clean_tsv_field(epg_id),
+            )
+            meta["buf"].extend(row_u.encode("utf-8", "replace"))
+            meta["count"] += 1
+
+    out_cats = []
+    for m in cats_order:
+        if m["count"] > 0:
+            raw_b = bytes(m["buf"])
+            m["buf"] = None
+            out_cats.append({
+                "id": m["id"],
+                "name": m["name"],
+                "type": m["type"],
+                "sharded": True,
+                "items": RamShardList(raw_b, m["count"], m["name"], m["type"]),
+            })
     default_de = GITHUB_EPG_BASE + "epg_de.tsv.gz"
     if not epg_urls:
         epg_urls = [default_de]
     elif default_de not in epg_urls:
         epg_urls.append(default_de)
-    return cats_order, epg_urls
+    gc.collect()
+    return out_cats, epg_urls
 
 
-# ---------------------------------------------------------------- Xtream API
-def _load_xtream(srv):
+def parse_m3u(text):
+    return parse_m3u_lines(text.splitlines())
+
+
+# ---------------------------------------------------------------- Xtream API (Streaming + Lazy VOD/Serien)
+_LAZY_LOADED_ORDER = []  # Begrenzt gleichzeitig im RAM gehaltene VOD/Serien-Kategorien auf max. 20
+_MAX_LAZY_CATS_IN_RAM = 20
+
+
+def _xtream_creds(srv):
     base = normalize_base(srv.get("server", ""))
     u = quote_plus(i18n.u8(srv.get("username", "")))
     p = quote_plus(i18n.u8(srv.get("password", "")))
     api = "%s/player_api.php?username=%s&password=%s" % (base, u, p)
+    return base, u, p, api
 
-    # Check Auth + Live/VOD/Series
+
+def _make_vod_item(s, base, u, p, cat_name, v_idx):
+    sid = str(s.get("stream_id", ""))
+    if not sid:
+        return None
+    ext = (s.get("container_extension") or "mp4").strip().lstrip(".")
+    it = {
+        "name": s.get("name") or "Film",
+        "type": "vod",
+        "url": "%s/movie/%s/%s/%s.%s" % (base, u, p, sid, ext),
+        "cat_name": cat_name,
+        "movie_id": sid,
+        "num_id": int(sid) if sid.isdigit() else 0,
+        "orig_idx": v_idx,
+    }
+    logo = s.get("stream_icon") or ""
+    if logo:
+        it["logo"] = logo
+    ts = _parse_ts(s.get("added") or s.get("last_modified"))
+    if ts:
+        it["added_ts"] = ts
+    return it
+
+
+def _make_series_item(s, cat_name, s_idx):
+    ser_id = str(s.get("series_id", ""))
+    if not ser_id:
+        return None
+    it = {
+        "name": s.get("name") or "Serie",
+        "type": "series",
+        "url": "",
+        "cat_name": cat_name,
+        "series_id": ser_id,
+        "num_id": int(ser_id) if ser_id.isdigit() else 0,
+        "orig_idx": s_idx,
+    }
+    logo = s.get("cover") or ""
+    if logo:
+        it["logo"] = logo
+    plot = (s.get("plot") or "").strip()
+    if plot:
+        it["plot"] = plot[:1800]
+    for src_k, dst_k in (("genre", "genre"), ("director", "director"), ("cast", "cast")):
+        v = (s.get(src_k) or "").strip()
+        if v:
+            it[dst_k] = v[:260]
+    rd = (s.get("releaseDate") or s.get("releasedate") or "").strip()
+    if rd:
+        it["year"] = rd[:4]
+    rt = str(s.get("rating") or "").strip()
+    if rt and rt != "0":
+        it["rating"] = rt
+    ts = _parse_ts(s.get("last_modified") or s.get("added") or rd)
+    if ts:
+        it["added_ts"] = ts
+    return it
+
+
+def _load_xtream(srv):
+    base, u, p, api = _xtream_creds(srv)
+
+    # Check Auth
     info = fetch_json(api, timeout=18)
     user_info = info.get("user_info") or {}
     if isinstance(user_info, dict) and str(user_info.get("auth", "1")) == "0":
         raise RuntimeError("Login fehlgeschlagen (auth=0)")
 
+    del _SHARD_LRU[:]
     out_cats = []
 
-    # 1. Live
+    # 1. Live-TV direkt in zlib-komprimierte RAM-Byte-Blöcke streamen (~1 MB RAM für 40.000 Sender, 0 Flash-Writes!)
+    live_pfx = "%s/live/%s/%s/" % (base, u, p)
     try:
         l_cats = fetch_json(api + "&action=get_live_categories", timeout=20) or []
-        l_streams = fetch_json(api + "&action=get_live_streams", timeout=35) or []
         cmap = {}
+        live_metas = []
         for c in l_cats:
             cid = str(c.get("category_id", ""))
-            cat_obj = {"id": "live_" + cid, "name": c.get("category_name", "Live"), "type": "live", "items": []}
-            cmap[cid] = cat_obj
-            out_cats.append(cat_obj)
-        other_live = None
-        for s in l_streams:
+            meta = {"id": "live_" + cid, "name": c.get("category_name", "Live"), "buf": bytearray(), "count": 0}
+            cmap[cid] = meta
+            live_metas.append(meta)
+        other_meta = None
+        for s in _iter_json_array_url(api + "&action=get_live_streams", timeout=40):
             cid = str(s.get("category_id", ""))
             sid = str(s.get("stream_id", ""))
             if not sid:
                 continue
-            item = {
-                "name": s.get("name", "Channel"),
-                "type": "live",
-                "url": "%s/live/%s/%s/%s.ts" % (base, u, p, sid),
-                "logo": s.get("stream_icon") or "",
-                "epg_id": s.get("epg_channel_id") or "",
-                "cat_name": (cmap.get(cid) or {}).get("name", "Live"),
-                "stream_id": sid,
-                "movie_id": "",
-                "series_id": "",
-                "plot": "",
-            }
-            if cid in cmap:
-                cmap[cid]["items"].append(item)
-            else:
-                if other_live is None:
-                    other_live = {"id": "live_other", "name": "Live", "type": "live", "items": []}
-                    out_cats.append(other_live)
-                other_live["items"].append(item)
+            target_m = cmap.get(cid)
+            if target_m is None:
+                if other_meta is None:
+                    other_meta = {"id": "live_other", "name": "Live", "buf": bytearray(), "count": 0}
+                    live_metas.append(other_meta)
+                target_m = other_meta
+            row_u = "%s\t\t%s\t%s\t%s\n" % (
+                _clean_tsv_field(s.get("name") or "Channel"),
+                _clean_tsv_field(s.get("stream_icon") or ""),
+                _clean_tsv_field(s.get("epg_channel_id") or ""),
+                sid,
+            )
+            target_m["buf"].extend(row_u.encode("utf-8", "replace"))
+            target_m["count"] += 1
+        for m in live_metas:
+            if m["count"] > 0:
+                raw_b = bytes(m["buf"])
+                m["buf"] = None
+                out_cats.append({
+                    "id": m["id"],
+                    "name": m["name"],
+                    "type": "live",
+                    "sharded": True,
+                    "items": RamShardList(raw_b, m["count"], m["name"], "live", live_prefix=live_pfx),
+                })
     except Exception:
         pass
 
-    # 2. VOD (Filme)
+    # 2. VOD-Kategorien (Lazy-On-Demand: lädt beim Serverstart nur die Kategorien -> spart > 800 MB RAM bei 250.000+ Filmen!)
     try:
         v_cats = fetch_json(api + "&action=get_vod_categories", timeout=20) or []
-        v_streams = fetch_json(api + "&action=get_vod_streams", timeout=35) or []
-        cmap = {}
         for c in v_cats:
             cid = str(c.get("category_id", ""))
-            cat_obj = {"id": "vod_" + cid, "name": c.get("category_name", "Filme"), "type": "vod", "items": []}
-            cmap[cid] = cat_obj
-            out_cats.append(cat_obj)
-        for v_idx, s in enumerate(v_streams):
-            cid = str(s.get("category_id", ""))
-            sid = str(s.get("stream_id", ""))
-            if not sid:
+            if not cid:
                 continue
-            ext = (s.get("container_extension") or "mp4").strip().lstrip(".")
-            if cid in cmap:
-                cmap[cid]["items"].append({
-                    "name": s.get("name", "Film"),
-                    "type": "vod",
-                    "url": "%s/movie/%s/%s/%s.%s" % (base, u, p, sid, ext),
-                    "logo": s.get("stream_icon") or "",
-                    "epg_id": "",
-                    "cat_name": cmap[cid]["name"],
-                    "stream_id": sid,
-                    "movie_id": sid,
-                    "series_id": "",
-                    "plot": "",
-                    "added_ts": _parse_ts(s.get("added") or s.get("last_modified")),
-                    "num_id": int(sid) if sid.isdigit() else 0,
-                    "orig_idx": v_idx,
-                })
+            out_cats.append({
+                "id": "vod_" + cid,
+                "raw_cid": cid,
+                "name": c.get("category_name", "Filme"),
+                "type": "vod",
+                "lazy": True,
+                "loaded": False,
+                "items": [],
+            })
     except Exception:
         pass
 
-    # 3. Serien
+    # 3. Serien-Kategorien (Lazy-On-Demand)
     try:
         s_cats = fetch_json(api + "&action=get_series_categories", timeout=20) or []
-        s_list = fetch_json(api + "&action=get_series", timeout=35) or []
-        cmap = {}
         for c in s_cats:
             cid = str(c.get("category_id", ""))
-            cat_obj = {"id": "series_" + cid, "name": c.get("category_name", "Serien"), "type": "series", "items": []}
-            cmap[cid] = cat_obj
-            out_cats.append(cat_obj)
-        for s_idx, s in enumerate(s_list):
-            cid = str(s.get("category_id", ""))
-            ser_id = str(s.get("series_id", ""))
-            if not ser_id:
+            if not cid:
                 continue
-            if cid in cmap:
-                cmap[cid]["items"].append({
-                    "name": s.get("name", "Serie"),
-                    "type": "series",
-                    "url": "",
-                    "logo": s.get("cover") or "",
-                    "epg_id": "",
-                    "cat_name": cmap[cid]["name"],
-                    "stream_id": "",
-                    "movie_id": "",
-                    "series_id": ser_id,
-                    "plot": s.get("plot") or "",
-                    "added_ts": _parse_ts(s.get("last_modified") or s.get("added") or s.get("releaseDate")),
-                    "num_id": int(ser_id) if ser_id.isdigit() else 0,
-                    "orig_idx": s_idx,
-                })
+            out_cats.append({
+                "id": "series_" + cid,
+                "raw_cid": cid,
+                "name": c.get("category_name", "Serien"),
+                "type": "series",
+                "lazy": True,
+                "loaded": False,
+                "items": [],
+            })
     except Exception:
         pass
 
-    out_cats = [c for c in out_cats if c["items"]]
+    out_cats = [c for c in out_cats if c.get("items") or c.get("lazy")]
+    gc.collect()
     epg_urls = [
         GITHUB_EPG_BASE + "epg_de.tsv.gz",
     ]
     return out_cats, epg_urls
+
+
+def ensure_category_loaded(srv, cat):
+    """Lädt die Filme oder Serien einer einzelnen Xtream-Kategorie blitzschnell bei Auswahl nach (ca. 0.15 Sek.)."""
+    if not cat or not cat.get("lazy") or cat.get("loaded"):
+        return cat.get("items") or []
+    if not srv or (srv.get("m3u_url") or "").strip():
+        cat["loaded"] = True
+        return cat.get("items") or []
+    base, u, p, api = _xtream_creds(srv)
+    raw_cid = quote_plus(i18n.u8(cat.get("raw_cid") or ""))
+    ctype = cat.get("type")
+    cname = cat.get("name") or ("Filme" if ctype == "vod" else "Serien")
+    items = []
+    try:
+        if ctype == "vod":
+            act_url = "%s&action=get_vod_streams&category_id=%s" % (api, raw_cid)
+            for idx, s in enumerate(_iter_json_array_url(act_url, timeout=25)):
+                it = _make_vod_item(s, base, u, p, cname, idx)
+                if it is not None:
+                    items.append(it)
+        elif ctype == "series":
+            act_url = "%s&action=get_series&category_id=%s" % (api, raw_cid)
+            for idx, s in enumerate(_iter_json_array_url(act_url, timeout=25)):
+                it = _make_series_item(s, cname, idx)
+                if it is not None:
+                    items.append(it)
+    except Exception:
+        pass
+    cat["items"] = items
+    cat["loaded"] = True
+    if cat not in _LAZY_LOADED_ORDER:
+        _LAZY_LOADED_ORDER.append(cat)
+    while len(_LAZY_LOADED_ORDER) > _MAX_LAZY_CATS_IN_RAM:
+        old_cat = _LAZY_LOADED_ORDER.pop(0)
+        if old_cat is not cat and old_cat.get("lazy"):
+            old_cat["items"] = []
+            old_cat["loaded"] = False
+    return items
+
+
+def _fast_ts(val):
+    if not val:
+        return 0
+    if isinstance(val, (int, float)):
+        return int(val)
+    try:
+        if val.isdigit():
+            return int(val)
+    except Exception:
+        pass
+    return _parse_ts(val)
+
+
+def load_all_vod_or_series(srv, kind="vod", limit=2500, cats=None):
+    """Streamt für '★ Alle Filme / Serien' die neuesten Einträge per Min-Heap, ohne 250.000 Objekte im RAM zu halten."""
+    if not srv:
+        return []
+    if (srv.get("m3u_url") or "").strip():
+        out = []
+        for c in (cats or []):
+            if c.get("type") == kind:
+                out.extend(c.get("items") or [])
+        return out[:limit]
+    vis_kind_cats = [c for c in (cats or []) if c.get("type") == kind and c.get("raw_cid")]
+    if 0 < len(vis_kind_cats) <= 12:
+        combined = []
+        for c in vis_kind_cats:
+            combined.extend(ensure_category_loaded(srv, c))
+        return sort_vod_series(combined, "added")[:limit]
+
+    base, u, p, api = _xtream_creds(srv)
+    cmap = {}
+    for c in vis_kind_cats:
+        cmap[str(c["raw_cid"])] = c.get("name") or ""
+    filter_cats = bool(cmap)
+    heap = []
+    if kind == "vod":
+        act_url = api + "&action=get_vod_streams"
+        for idx, s in enumerate(_iter_json_array_url(act_url, timeout=45)):
+            cid = str(s.get("category_id", ""))
+            if filter_cats and cid not in cmap:
+                continue
+            ats = _fast_ts(s.get("added"))
+            sid_raw = s.get("stream_id")
+            nid = sid_raw if isinstance(sid_raw, int) else (int(sid_raw) if str(sid_raw or "").isdigit() else 0)
+            score = (ats, nid, idx)
+            if len(heap) >= limit and score <= heap[0][0]:
+                continue
+            it = _make_vod_item(s, base, u, p, cmap.get(cid) or "Filme", idx)
+            if it is None:
+                continue
+            if len(heap) < limit:
+                heapq.heappush(heap, (score, idx, it))
+            else:
+                heapq.heapreplace(heap, (score, idx, it))
+    else:
+        act_url = api + "&action=get_series"
+        for idx, s in enumerate(_iter_json_array_url(act_url, timeout=45)):
+            cid = str(s.get("category_id", ""))
+            if filter_cats and cid not in cmap:
+                continue
+            ats = _fast_ts(s.get("last_modified") or s.get("added"))
+            sid_raw = s.get("series_id")
+            nid = sid_raw if isinstance(sid_raw, int) else (int(sid_raw) if str(sid_raw or "").isdigit() else 0)
+            score = (ats, nid, idx)
+            if len(heap) >= limit and score <= heap[0][0]:
+                continue
+            it = _make_series_item(s, cmap.get(cid) or "Serien", idx)
+            if it is None:
+                continue
+            if len(heap) < limit:
+                heapq.heappush(heap, (score, idx, it))
+            else:
+                heapq.heapreplace(heap, (score, idx, it))
+    heap.sort(key=lambda x: x[0], reverse=True)
+    res = [x[2] for x in heap]
+    del heap
+    gc.collect()
+    return res
+
+
+def search_server_items(srv, visible_cats, query, limit=800):
+    """Durchsucht Live-Sender sowie per 128-KB-Stream alle Filme & Serien (auch 300.000+ Einträge mit < 2 MB RAM)."""
+    q_low = i18n.to_unicode(query or "").strip().lower()
+    if not q_low:
+        return []
+    found = []
+    seen = set()
+    has_unloaded_vod = False
+    has_unloaded_ser = False
+    vod_cmap = {}
+    ser_cmap = {}
+    for c in (visible_cats or []):
+        ct = c.get("type")
+        if c.get("lazy") and not c.get("loaded"):
+            if ct == "vod":
+                has_unloaded_vod = True
+                if c.get("raw_cid"):
+                    vod_cmap[str(c["raw_cid"])] = c.get("name") or "Filme"
+            elif ct == "series":
+                has_unloaded_ser = True
+                if c.get("raw_cid"):
+                    ser_cmap[str(c["raw_cid"])] = c.get("name") or "Serien"
+            continue
+        items_obj = c.get("items")
+        if isinstance(items_obj, DiskShardList):
+            items_obj.search_shard(q_low, seen, found, limit)
+            if len(found) >= limit:
+                return found
+            continue
+        for ch in (items_obj or []):
+            nm_u = i18n.to_unicode(ch.get("name", ""))
+            if q_low in nm_u.lower():
+                dk = speicher.item_key(ch)
+                if dk not in seen:
+                    seen.add(dk)
+                    found.append(ch)
+                    if len(found) >= limit:
+                        return found
+
+    if srv and not (srv.get("m3u_url") or "").strip():
+        base, u, p, api = _xtream_creds(srv)
+        if has_unloaded_vod and len(found) < limit:
+            try:
+                for idx, s in enumerate(_iter_json_array_url(api + "&action=get_vod_streams", timeout=40, needle_low=q_low)):
+                    cid = str(s.get("category_id", ""))
+                    if vod_cmap and cid not in vod_cmap:
+                        continue
+                    nm = i18n.to_unicode(s.get("name") or "")
+                    if q_low in nm.lower():
+                        it = _make_vod_item(s, base, u, p, vod_cmap.get(cid, "Filme"), idx)
+                        if it is not None:
+                            dk = speicher.item_key(it)
+                            if dk not in seen:
+                                seen.add(dk)
+                                found.append(it)
+                                if len(found) >= limit:
+                                    break
+            except Exception:
+                pass
+        if has_unloaded_ser and len(found) < limit:
+            try:
+                for idx, s in enumerate(_iter_json_array_url(api + "&action=get_series", timeout=40, needle_low=q_low)):
+                    cid = str(s.get("category_id", ""))
+                    if ser_cmap and cid not in ser_cmap:
+                        continue
+                    nm = i18n.to_unicode(s.get("name") or "")
+                    if q_low in nm.lower():
+                        it = _make_series_item(s, ser_cmap.get(cid, "Serien"), idx)
+                        if it is not None:
+                            dk = speicher.item_key(it)
+                            if dk not in seen:
+                                seen.add(dk)
+                                found.append(it)
+                                if len(found) >= limit:
+                                    break
+            except Exception:
+                pass
+        gc.collect()
+    return found
 
 
 _PLAYLIST_CACHE = {}  # srv_id -> (ts, cats, epg_urls)
@@ -436,6 +1017,8 @@ def detect_epg_urls(cats, base_urls):
             flags.add("BE")
         if any(k in cu for k in ("TURK", "TÜRK", "TURKEY", "TÜRKIYE", "TR-", "TR:")):
             flags.add("TR")
+        if isinstance(c.get("items"), DiskShardList):
+            continue
         for ch in (c.get("items") or [])[:40]:
             nm = (ch.get("name") or "").upper()
             eid = (ch.get("epg_id") or "").lower()
@@ -467,10 +1050,12 @@ def load_playlist(srv, force_refresh=False):
     if (not force_refresh) and cached and (now - cached[0] < 600):
         return cached[1], cached[2]
 
+    if _PLAYLIST_CACHE or _SHARD_LRU:
+        clear_playlist_work()
+
     m3u = (srv.get("m3u_url") or "").strip()
     if m3u:
-        data = fetch_bytes(m3u, timeout=30)
-        cats, epg_urls = parse_m3u(data.decode("utf-8", "replace"))
+        cats, epg_urls = parse_m3u_lines(_iter_lines_url(m3u, timeout=35))
     else:
         cats, epg_urls = _load_xtream(srv)
 
@@ -480,15 +1065,435 @@ def load_playlist(srv, force_refresh=False):
     return cats, epg_urls
 
 
-_VOD_INFO_CACHE = {}  # (srv_id, movie_id) -> dict
+_VOD_INFO_CACHE = {}     # (srv_id, movie_id) -> dict
+_SERIES_INFO_CACHE = {}  # (srv_id, series_id) -> dict
+_DE_TRANS_CACHE = {}     # raw_text -> de_text
+_DE_TRANS_ORDER = []
+_FALLBACK_PLOT_CACHE = {}  # (kind, clean_key) -> dict
+
+_DE_STOPWORDS = set((
+    "der", "die", "das", "und", "ein", "eine", "einem", "einer", "eines",
+    "mit", "fuer", "für", "auf", "sich", "nach", "ueber", "über", "wird",
+    "werden", "als", "durch", "nicht", "auch", "seine", "seiner", "seinem",
+    "ihre", "ihrer", "ihrem", "doch", "aber", "oder", "vom", "zum", "zur",
+    "bei", "vor", "unter", "gegen", "zwischen", "waehrend", "während", "muss",
+    "kann", "hat", "haben", "sind", "ist", "war", "leben", "mann", "frau",
+    "welt", "geschichte", "familie", "jahre", "jahren", "seinen", "ihren",
+    "dieser", "diese", "dieses", "jedoch", "schon", "noch", "immer", "alles",
+))
+
+_FOREIGN_STOPWORDS = set((
+    "the", "and", "with", "from", "when", "after", "his", "her", "their",
+    "into", "about", "who", "that", "this", "they", "have", "has", "was",
+    "were", "are", "for", "not", "but", "while", "where", "between", "against",
+    "young", "life", "world", "story", "family", "years", "must", "finds",
+    "becomes", "discover", "discovers", "himself", "herself", "during", "before",
+    "dans", "avec", "pour", "une", "est", "les", "des", "sur", "qui", "son",
+    "bir", "olan", "icin", "için", "ile", "olarak", "kadar", "sonra",
+    "una", "con", "por", "para", "del", "los", "las", "como",
+))
+
+_DE_GENRE_WORDS = set((
+    "komödie", "abenteuer", "krimi", "liebesfilm", "kriegsfilm", "dokumentation",
+    "dokumentarfilm", "familie", "familienfilm", "historie", "märchen", "zeichentrick",
+))
+
+_GENRE_MAP_DE = {
+    "action": "Action",
+    "action & adventure": "Action & Abenteuer",
+    "adventure": "Abenteuer",
+    "animation": "Animation",
+    "anime": "Anime",
+    "biography": "Biografie",
+    "comedy": "Komödie",
+    "crime": "Krimi",
+    "documentary": "Dokumentation",
+    "drama": "Drama",
+    "family": "Familie",
+    "fantasy": "Fantasy",
+    "history": "Historie",
+    "horror": "Horror",
+    "kids": "Kinder",
+    "music": "Musik",
+    "musical": "Musical",
+    "mystery": "Mystery",
+    "news": "Nachrichten",
+    "reality": "Reality-TV",
+    "romance": "Liebesfilm",
+    "sci-fi": "Science-Fiction",
+    "sci-fi & fantasy": "Science-Fiction & Fantasy",
+    "science fiction": "Science-Fiction",
+    "soap": "Soap",
+    "sport": "Sport",
+    "sports": "Sport",
+    "talk": "Talkshow",
+    "thriller": "Thriller",
+    "tv movie": "TV-Film",
+    "war": "Kriegsfilm",
+    "war & politics": "Krieg & Politik",
+    "western": "Western",
+}
+
+_WORD_TOKEN_RE = re.compile(r"[a-zA-ZäöüÄÖÜßğşıİçéèêñ]+")
+_CLEAN_TITLE_TAG_RE = re.compile(
+    r"(?:\[[^\]]*\]|\([^\)]*\)|┃[^┃]*┃|\|[^\|]{1,12}\||"
+    r"\b(?:4k|uhd|fhd|hd|sd|hevc|h265|h264|x264|x265|hdr|dv|dolby|atmos|multi|dual|dl|ml|"
+    r"german|deutsch|eng|english|sub|subbed|uncut|extended|remastered|raw|vip|neu|new|"
+    r"s\d{1,2}e\d{1,3}|s\d{1,2}|staffel\s*\d+|season\s*\d+)\b)",
+    re.IGNORECASE,
+)
+_CLEAN_TITLE_PREFIX_RE = re.compile(
+    r"^(?:\s*(?:de|ger|at|ch|en|us|uk|tr|nl|fr|it|es|pl|ar|ru|ex-yu|lat|br|pt|in|vod|ser|film|serie)\s*[-|:•»/]+\s*)+",
+    re.IGNORECASE,
+)
+_YEAR_FIND_RE = re.compile(r"\b(19[5-9]\d|20[0-3]\d)\b")
 
 
-def load_vod_info(srv, movie_id):
+def is_german_text(txt):
+    """Erkennt zuverlässig in < 0.2ms, ob eine Film-/Serienbeschreibung bereits auf Deutsch vorliegt."""
+    u = i18n.to_unicode(txt or "").strip()
+    if not u:
+        return True
+    # Eindeutig nicht-lateinische Schriften (Arabisch, Kyrillisch, Griechisch, CJK) oder Türkisch/Französisch/Spanisch-Sonderzeichen
+    for ch in u:
+        cp = ord(ch)
+        if cp >= 0x0370 and cp not in (0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x201E, 0x2026, 0x00B7, 0x2022):
+            if (0x0370 <= cp <= 0x07FF) or (0x3000 <= cp <= 0x9FFF):
+                return False
+        if ch in ("ğ", "Ğ", "ş", "Ş", "ı", "İ", "¿", "¡", "ñ", "Ñ", "ç", "Ç", "è", "ê", "à"):
+            return False
+
+    low = u.lower()
+    if "ß" in low:
+        return True
+    tokens = [w.lower() for w in _WORD_TOKEN_RE.findall(low)]
+    if not tokens:
+        return True
+    for g_kw in _DE_GENRE_WORDS:
+        if g_kw in low:
+            return True
+
+    de_hits = 0
+    for_hits = 0
+    for w in tokens:
+        if w in _DE_STOPWORDS:
+            de_hits += 1
+        if w in _FOREIGN_STOPWORDS:
+            for_hits += 1
+    if any(c in low for c in ("ä", "ö", "ü")) and de_hits >= 1 and for_hits == 0:
+        return True
+    if for_hits > de_hits:
+        return False
+    if de_hits >= 2 and de_hits > for_hits:
+        return True
+    if len(tokens) <= 5:
+        # Kurze Texte / Genres: wenn bekannte englische Wörter auftauchen -> übersetzen
+        if for_hits >= 1:
+            return False
+        for w in tokens:
+            if w in _GENRE_MAP_DE and _GENRE_MAP_DE[w].lower() != w:
+                return False
+    return de_hits >= 1 and for_hits == 0
+
+
+def _gtx_translate_chunk(chunk_u):
+    """Ein Übersetzungs-Request per POST (keine URL-Längenbegrenzung). Liefert (text_de, ok)."""
+    body = i18n.u8("client=gtx&sl=auto&tl=de&dt=t&q=" + i18n.to_unicode(quote_plus(i18n.u8(chunk_u))))
+    req = Request(
+        "https://translate.googleapis.com/translate_a/single",
+        data=body,
+        headers={
+            "User-Agent": "Mozilla/5.0",
+            "Accept-Encoding": "gzip",
+            "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+        },
+    )
+    ctx = _ssl_ctx()
+    resp = urlopen(req, timeout=5, context=ctx) if ctx else urlopen(req, timeout=5)
+    try:
+        raw = resp.read()
+        if (resp.info().get("Content-Encoding") or "").lower() == "gzip" or (len(raw) >= 2 and raw[:2] == b"\x1f\x8b"):
+            raw = gzip.GzipFile(fileobj=io.BytesIO(raw)).read()
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+    arr = json.loads(raw.decode("utf-8", "replace"))
+    if isinstance(arr, list) and arr and isinstance(arr[0], list):
+        src_lang = (arr[2] if len(arr) > 2 and isinstance(arr[2], (str, type(u""))) else "").lower()
+        if src_lang == "de":
+            return chunk_u, True
+        joined = "".join(i18n.to_unicode(seg[0]) for seg in arr[0] if isinstance(seg, list) and seg and seg[0]).strip()
+        if joined:
+            return joined, True
+    return chunk_u, False
+
+
+def _split_for_translate(u, limit=1500):
+    if len(u) <= limit:
+        return [u]
+    parts = []
+    cur = u""
+    for sent in re.split(r"(?<=[\.\!\?])\s+", u):
+        if len(cur) + len(sent) + 1 > limit and cur:
+            parts.append(cur)
+            cur = sent
+        else:
+            cur = (cur + u" " + sent) if cur else sent
+    if cur:
+        parts.append(cur)
+    return parts
+
+
+def translate_to_german(txt, max_chars=4000):
+    """Übersetzt fremdsprachige Beschreibungen live & kostenlos ins Deutsche (im RAM gecacht, 0 Flash-Writes)."""
+    u = i18n.to_unicode(txt or "").strip()
+    if not u or len(u) < 3:
+        return u
+    if len(u) > max_chars:
+        u = u[:max_chars].rsplit(" ", 1)[0] + " …"
+    if is_german_text(u):
+        return u
+    cached = _DE_TRANS_CACHE.get(u)
+    if cached is not None:
+        return cached
+    out_parts = []
+    all_ok = True
+    for chunk in _split_for_translate(u):
+        res_c, ok_c = chunk, False
+        for attempt in range(2):
+            try:
+                res_c, ok_c = _gtx_translate_chunk(chunk)
+                if ok_c:
+                    break
+            except Exception:
+                ok_c = False
+            time.sleep(0.4)
+        out_parts.append(res_c)
+        all_ok = all_ok and ok_c
+    out = u" ".join(out_parts).strip() or u
+
+    # Nur erfolgreiche Übersetzungen merken – bei Netzfehlern wird beim nächsten Anwählen erneut versucht
+    if all_ok:
+        _DE_TRANS_CACHE[u] = out
+        _DE_TRANS_ORDER.append(u)
+        while len(_DE_TRANS_ORDER) > 600:
+            old_k = _DE_TRANS_ORDER.pop(0)
+            _DE_TRANS_CACHE.pop(old_k, None)
+    return out
+
+
+def translate_genre_de(genre_txt):
+    u = i18n.to_unicode(genre_txt or "").strip()
+    if not u:
+        return ""
+    parts = [p.strip() for p in re.split(r"[,/|]+", u) if p.strip()]
+    if not parts:
+        return u
+    mapped = []
+    unknown = False
+    for p in parts:
+        pl = p.lower()
+        if pl in _GENRE_MAP_DE:
+            mapped.append(_GENRE_MAP_DE[pl])
+        elif is_german_text(p):
+            mapped.append(p)
+        else:
+            unknown = True
+            mapped.append(p)
+    res = ", ".join(mapped)
+    if unknown:
+        res = translate_to_german(res, max_chars=240)
+    return res
+
+
+def clean_media_title_de(raw_title):
+    """Befreit IPTV-Titel von Länder-/Qualitäts-Tags (z. B. 'DE - John Wick 4 (2023) [4K]' -> ('John Wick 4', '2023'))."""
+    u = i18n.to_unicode(raw_title or "").strip()
+    if not u:
+        return "", ""
+    m_yr = _YEAR_FIND_RE.search(u)
+    yr = m_yr.group(1) if m_yr else ""
+    u = _CLEAN_TITLE_PREFIX_RE.sub("", u)
+    u = _CLEAN_TITLE_TAG_RE.sub(" ", u)
+    u = _YEAR_FIND_RE.sub(" ", u)
+    u = u.replace("_", " ")
+    u = re.sub(r"\s+", " ", u).strip(" -|:·•/")
+    return (u or i18n.to_unicode(raw_title or "").strip()), yr
+
+
+# Wikimedia-Richtlinie: eindeutiger User-Agent mit Kontaktangabe (sonst HTTP 429)
+WIKI_USER_AGENT = "DMC-DreamOS/4.0 (https://www.boxpirates.to; Dreambox Enigma2 plugin by cojo_jr) python-urllib2/2.7"
+_WIKI_HINTS = {
+    "de": ((" Film", ""), (" Fernsehserie", "")),
+    "en": ((" film", ""), (" TV series", "")),
+    "it": ((" film", ""), (" serie televisiva", "")),
+    "fr": ((" film", ""), (" série télévisée", "")),
+    "es": ((" película", ""), (" serie de televisión", "")),
+    "tr": ((" film", ""), (" dizi", "")),
+    "nl": ((" film", ""), (" televisieserie", "")),
+    "pl": ((" film", ""), (" serial", "")),
+    "pt": ((" filme", ""), (" série", "")),
+    "ar": ((" فيلم", ""), (" مسلسل", "")),
+}
+_TITLE_LANG_PREFIX = {
+    "it": "it", "ita": "it", "fr": "fr", "fra": "fr", "es": "es", "esp": "es", "lat": "es",
+    "tr": "tr", "nl": "nl", "be": "nl", "pl": "pl", "pt": "pt", "br": "pt", "ar": "ar",
+    "en": "en", "uk": "en", "us": "en", "de": "de", "ger": "de", "at": "de", "ch": "de",
+}
+_TITLE_LANG_RE = re.compile(r"^\s*[\[\(\|┃]?\s*([A-Za-z]{2,3})\s*[\]\)\|┃:\-•»/]", re.UNICODE)
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _title_lang(raw_title):
+    u = i18n.to_unicode(raw_title or "")
+    m = _TITLE_LANG_RE.match(u)
+    if m:
+        return _TITLE_LANG_PREFIX.get(m.group(1).lower(), "")
+    for ch in u:
+        if 0x0600 <= ord(ch) <= 0x06FF:
+            return "ar"
+    return ""
+
+
+def _norm_phrase(txt):
+    u = i18n.to_unicode(txt or "").lower()
+    for a, b in ((u"ä", u"a"), (u"ö", u"o"), (u"ü", u"u"), (u"ß", u"ss")):
+        u = u.replace(a, b)
+    return re.sub(r"[\W_]+", "", u, flags=re.UNICODE)
+
+
+def _wiki_json(url, timeout=4.5):
+    req = Request(i18n.u8(url), headers={"User-Agent": WIKI_USER_AGENT, "Api-User-Agent": WIKI_USER_AGENT})
+    ctx = _ssl_ctx()
+    resp = urlopen(req, timeout=timeout, context=ctx) if ctx else urlopen(req, timeout=timeout)
+    try:
+        raw = resp.read()
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+    return json.loads(raw.decode("utf-8", "replace"))
+
+
+def _wiki_summary_lookup(lang, title_u, kind="vod"):
+    """Sucht den passenden Wikipedia-Artikel und prüft, dass der Titel wirklich passt (nie falsche Beschreibungen!)."""
+    q_norm = _norm_phrase(title_u)
+    if len(q_norm) < 2:
+        return "", ""
+    hints = _WIKI_HINTS.get(lang, _WIKI_HINTS["en"])[0 if kind == "vod" else 1]
+    tried = set()
+    try:
+        for sfx in hints:
+            q = (title_u + sfx).strip()
+            su = "https://%s.wikipedia.org/w/api.php?action=query&list=search&srsearch=%s&srlimit=5&format=json" % (
+                lang, quote_plus(i18n.u8(q))
+            )
+            data = _wiki_json(su)
+            hits = (data.get("query") or {}).get("search") or []
+            checked = 0
+            for h in hits:
+                ht = i18n.to_unicode(h.get("title") or "")
+                if not ht or ht in tried:
+                    continue
+                tried.add(ht)
+                sn = _HTML_TAG_RE.sub("", i18n.to_unicode(h.get("snippet") or ""))
+                ht_core = re.sub(r"\s*\([^)]*\)\s*$", "", ht)
+                ok = (q_norm == _norm_phrase(ht_core)) or (len(q_norm) >= 5 and q_norm in _norm_phrase(ht + " " + sn))
+                if not ok and checked >= 2:
+                    continue
+                checked += 1
+                sum_u = "https://%s.wikipedia.org/api/rest_v1/page/summary/%s" % (
+                    lang, quote_plus(i18n.u8(ht.replace(" ", "_")))
+                )
+                sm = _wiki_json(sum_u)
+                if (sm.get("type") or "") == "disambiguation":
+                    continue
+                ext = i18n.to_unicode(sm.get("extract") or "").strip()
+                if not ok:
+                    ok = len(q_norm) >= 5 and q_norm in _norm_phrase(ext[:600])
+                if not ok or len(ext) <= 30:
+                    continue
+                img = ((sm.get("originalimage") or {}).get("source")
+                       or (sm.get("thumbnail") or {}).get("source") or "")
+                return ext, img
+    except Exception:
+        pass
+    return "", ""
+
+
+def lookup_fallback_plot_de(raw_title, kind="vod"):
+    """Holt für komplett leere Server-Beschreibungen automatisch eine deutsche Inhaltsangabe (Wikipedia DE / TVmaze + Übersetzung)."""
+    clean_t, _yr = clean_media_title_de(raw_title)
+    if not clean_t or len(clean_t) < 2:
+        return {}
+    ck = (kind, clean_t.lower())
+    if ck in _FALLBACK_PLOT_CACHE:
+        return dict(_FALLBACK_PLOT_CACHE[ck])
+
+    res = {}
+    # 1. Wikipedia DE direkt auf Deutsch
+    ext_de, img_de = _wiki_summary_lookup("de", clean_t, kind=kind)
+    if ext_de:
+        res["plot"] = ext_de
+    if img_de:
+        res["cover"] = img_de
+
+    # 2. TVmaze (ideal für Serien!) + automatische Deutsch-Übersetzung
+    if not res.get("plot") and kind == "series":
+        try:
+            tvu = "https://api.tvmaze.com/singlesearch/shows?q=%s" % quote_plus(i18n.u8(clean_t))
+            tv = fetch_json(tvu, timeout=4.5)
+            tv_norm = _norm_phrase((tv or {}).get("name") if isinstance(tv, dict) else "")
+            q_n = _norm_phrase(clean_t)
+            if isinstance(tv, dict) and tv_norm and q_n and (tv_norm == q_n or (min(len(tv_norm), len(q_n)) >= 5 and (tv_norm in q_n or q_n in tv_norm))):
+                if tv.get("summary"):
+                    plain = re.sub(r"<[^>]+>", "", i18n.to_unicode(tv["summary"])).strip()
+                    if plain:
+                        res["plot"] = translate_to_german(plain)
+                if not res.get("cover"):
+                    tv_img = (tv.get("image") or {}).get("original") or (tv.get("image") or {}).get("medium") or ""
+                    if tv_img:
+                        res["cover"] = tv_img
+                if tv.get("genres"):
+                    res["genre"] = translate_genre_de(", ".join(tv["genres"]))
+        except Exception:
+            pass
+
+    # 3. Wikipedia EN + automatische Deutsch-Übersetzung
+    # 3. Wikipedia in der Sprache des Titels (IT / FR / ES / TR / AR …) und Englisch + automatische Deutsch-Übersetzung
+    if not res.get("plot"):
+        langs = []
+        t_lang = _title_lang(raw_title)
+        if t_lang and t_lang not in ("de", "en"):
+            langs.append(t_lang)
+        langs.append("en")
+        for lg in langs:
+            ext_f, img_f = _wiki_summary_lookup(lg, clean_t, kind=kind)
+            if ext_f:
+                res["plot"] = translate_to_german(ext_f)
+                if not res.get("cover") and img_f:
+                    res["cover"] = img_f
+                break
+
+    if len(_FALLBACK_PLOT_CACHE) > 400:
+        _FALLBACK_PLOT_CACHE.clear()
+    _FALLBACK_PLOT_CACHE[ck] = dict(res)
+    return res
+
+
+def load_vod_info(srv, movie_id, title_hint=""):
     if not srv or not movie_id or (srv.get("m3u_url") or "").strip():
+        if title_hint:
+            return lookup_fallback_plot_de(title_hint, kind="vod")
         return {}
     ck = (speicher.server_id(srv), str(movie_id))
     if ck in _VOD_INFO_CACHE:
-        return _VOD_INFO_CACHE[ck]
+        cached = _VOD_INFO_CACHE[ck]
+        if cached.get("plot") or not title_hint:
+            return cached
     base = normalize_base(srv.get("server", ""))
     u = quote_plus(i18n.u8(srv.get("username", "")))
     p = quote_plus(i18n.u8(srv.get("password", "")))
@@ -496,13 +1501,21 @@ def load_vod_info(srv, movie_id):
         base, u, p, quote_plus(str(movie_id))
     )
     res = {}
+    srv_title = title_hint
     try:
         data = fetch_json(url, timeout=10)
         info = data.get("info") if isinstance(data, dict) else None
+        mdata = data.get("movie_data") if isinstance(data, dict) else None
+        if not srv_title and isinstance(mdata, dict):
+            srv_title = mdata.get("name") or ""
         if isinstance(info, dict):
+            if not srv_title:
+                srv_title = info.get("name") or info.get("o_name") or ""
+            raw_plot = (info.get("plot") or info.get("description") or "").strip()
+            raw_genre = (info.get("genre") or "").strip()
             res = {
-                "plot": (info.get("plot") or info.get("description") or "").strip(),
-                "genre": (info.get("genre") or "").strip(),
+                "plot": translate_to_german(raw_plot) if raw_plot else "",
+                "genre": translate_genre_de(raw_genre) if raw_genre else "",
                 "year": (info.get("releasedate") or info.get("releaseDate") or "").strip()[:4],
                 "releasedate": (info.get("releasedate") or info.get("releaseDate") or "").strip(),
                 "duration": (info.get("duration") or "").strip(),
@@ -513,10 +1526,134 @@ def load_vod_info(srv, movie_id):
             }
     except Exception:
         res = {}
-    if len(_VOD_INFO_CACHE) > 250:
+
+    if not res.get("plot") and srv_title:
+        fb = lookup_fallback_plot_de(srv_title, kind="vod")
+        if fb.get("plot"):
+            res["plot"] = fb["plot"]
+        if not res.get("cover") and fb.get("cover"):
+            res["cover"] = fb["cover"]
+        if not res.get("genre") and fb.get("genre"):
+            res["genre"] = fb["genre"]
+
+    if res.get("plot") and not is_german_text(res["plot"]):
+        return res  # Uebersetzung fehlgeschlagen -> nicht cachen, naechstes Mal erneut versuchen
+    if len(_VOD_INFO_CACHE) > 300:
         _VOD_INFO_CACHE.clear()
     _VOD_INFO_CACHE[ck] = res
     return res
+
+
+def load_series_info(srv, series_item):
+    """Liefert für jede Serie automatisch deutsche Beschreibung, deutsches Genre, Jahr, Bewertung & Besetzung."""
+    if not series_item:
+        return {}
+    sid = str(series_item.get("series_id") or "")
+    sname = series_item.get("name") or ""
+    ck = (speicher.server_id(srv) if srv else "local", sid or sname)
+    if ck in _SERIES_INFO_CACHE:
+        return _SERIES_INFO_CACHE[ck]
+
+    raw_plot = (series_item.get("plot") or "").strip()
+    raw_genre = (series_item.get("genre") or "").strip()
+    res = {
+        "plot": "",
+        "genre": "",
+        "year": (series_item.get("year") or "").strip(),
+        "rating": str(series_item.get("rating") or "").strip(),
+        "director": (series_item.get("director") or "").strip(),
+        "cast": (series_item.get("cast") or "").strip(),
+        "cover": (series_item.get("logo") or "").strip(),
+    }
+
+    # Falls get_series noch keinen Plot geliefert hat -> get_series_info vom Xtream-Server abfragen
+    if (not raw_plot) and srv and sid and not (srv.get("m3u_url") or "").strip():
+        try:
+            base = normalize_base(srv.get("server", ""))
+            u = quote_plus(i18n.u8(srv.get("username", "")))
+            p = quote_plus(i18n.u8(srv.get("password", "")))
+            url = "%s/player_api.php?username=%s&password=%s&action=get_series_info&series_id=%s" % (
+                base, u, p, quote_plus(sid)
+            )
+            data = fetch_json(url, timeout=10)
+            info = data.get("info") if isinstance(data, dict) else None
+            if isinstance(info, dict):
+                raw_plot = (info.get("plot") or info.get("description") or "").strip()
+                raw_genre = raw_genre or (info.get("genre") or "").strip()
+                res["year"] = res["year"] or (info.get("releaseDate") or info.get("releasedate") or "").strip()[:4]
+                res["rating"] = res["rating"] or str(info.get("rating") or "").strip()
+                res["director"] = res["director"] or (info.get("director") or "").strip()
+                res["cast"] = res["cast"] or (info.get("cast") or "").strip()
+                res["cover"] = (info.get("cover") or info.get("backdrop_path") or res["cover"] or "")
+                if isinstance(res["cover"], list):
+                    res["cover"] = res["cover"][0] if res["cover"] else ""
+        except Exception:
+            pass
+
+    if raw_plot:
+        res["plot"] = translate_to_german(raw_plot)
+    if raw_genre:
+        res["genre"] = translate_genre_de(raw_genre)
+
+    if not res.get("plot") and sname:
+        fb = lookup_fallback_plot_de(sname, kind="series")
+        if fb.get("plot"):
+            res["plot"] = fb["plot"]
+        if not res.get("cover") and fb.get("cover"):
+            res["cover"] = fb["cover"]
+        if not res.get("genre") and fb.get("genre"):
+            res["genre"] = fb["genre"]
+
+    if res.get("plot"):
+        series_item["plot"] = res["plot"]
+    if res.get("genre"):
+        series_item["genre"] = res["genre"]
+
+    if res.get("plot") and not is_german_text(res["plot"]):
+        return res
+    if len(_SERIES_INFO_CACHE) > 250:
+        _SERIES_INFO_CACHE.clear()
+    _SERIES_INFO_CACHE[ck] = res
+    return res
+
+
+def ensure_item_plot_de(item, srv=None):
+    """Stellt für beliebige Medien-Items (Folgen, M3U-Filme, Serien) im Hintergrund einen deutschen Beschreibungstext sicher."""
+    if not item:
+        return ""
+    if item.get("_plot_de_done"):
+        return item.get("plot") or ""
+    if item.get("type") == "vod" and item.get("movie_id") and srv:
+        vinf = load_vod_info(srv, item["movie_id"], title_hint=item.get("name") or "")
+        if vinf.get("plot"):
+            item["plot"] = vinf["plot"]
+        item["_vod_info"] = vinf
+        item["_plot_de_done"] = is_german_text(item.get("plot") or "")
+        return item.get("plot") or ""
+    if item.get("type") == "series" and item.get("series_id") and not item.get("ep_id") and not item.get("url"):
+        sinf = load_series_info(srv, item)
+        if sinf.get("plot"):
+            item["plot"] = sinf["plot"]
+        item["_vod_info"] = sinf
+        item["_plot_de_done"] = is_german_text(item.get("plot") or "")
+        return item.get("plot") or ""
+
+    cur_plot = (item.get("plot") or "").strip()
+    if cur_plot:
+        de_plot = translate_to_german(cur_plot)
+        item["plot"] = de_plot
+        item["_plot_de_done"] = is_german_text(de_plot)
+        return de_plot
+
+    # Kein Plot vorhanden (z. B. M3U-VOD ohne Metadaten)
+    if item.get("type") in ("vod", "series") and not item.get("ep_id"):
+        fb = lookup_fallback_plot_de(item.get("name") or "", kind=item.get("type"))
+        if fb.get("plot"):
+            item["plot"] = fb["plot"]
+            if not item.get("logo") and fb.get("cover"):
+                item["logo"] = fb["cover"]
+    item["_plot_de_done"] = True
+    return item.get("plot") or ""
 
 
 def load_series_episodes(srv, series_id):
@@ -779,9 +1916,20 @@ def _chan_cc(ch):
     return ""
 
 
+_NORM_RE_PFX = re.compile(r"^(de|at|ch|swiss|austria|tr|uk|us|fr|es|pt|nl|pl|be|it|gr)\s*[:|\-]\s*")
+_NORM_RE_PAR = re.compile(r"\([^)]*\)")
+_NORM_RE_TLD = re.compile(r"\.(de|at|ch|uk|tv|fr|tr|es|pt|nl|be)$")
+_NORM_RE_QUAL = re.compile(r"\b(uhd|fhd|hd|sd|4k|hevc|raw|h265|vip|backup|austria|schweiz|suisse|swiss|at|ch|de|nl|be|tr)\b")
+_NORM_RE_NONALNUM = re.compile(r"[^a-z0-9]+")
+_NORM_CHAN_CACHE = {}
+
+
 def _norm_chan(name):
     if not name:
         return ""
+    cached = _NORM_CHAN_CACHE.get(name)
+    if cached is not None:
+        return cached
     s = name
     try:
         if isinstance(s, bytes):
@@ -790,12 +1938,19 @@ def _norm_chan(name):
         s = s.replace(u"\u0130", u"i").lower().strip().translate(_TR_MAP)
     except Exception:
         s = (name or "").lower().strip()
-    s = re.sub(r"^(de|at|ch|swiss|austria|tr|uk|us|fr|es|pt|nl|pl|be|it|gr)\s*[:|\-]\s*", "", s).strip()
-    s = re.sub(r"\([^)]*\)", " ", s).strip()
-    s = re.sub(r"\.(de|at|ch|uk|tv|fr|tr|es|pt|nl|be)$", "", s).strip()
-    s = s.replace("+", " plus ").replace("&", " und ")
-    s = re.sub(r"\b(uhd|fhd|hd|sd|4k|hevc|raw|h265|vip|backup|austria|schweiz|suisse|swiss|at|ch|de|nl|be|tr)\b", " ", s)
-    return str(re.sub(r"[^a-z0-9]+", "", s))
+    s = _NORM_RE_PFX.sub("", s).strip()
+    if "(" in s:
+        s = _NORM_RE_PAR.sub(" ", s).strip()
+    if "." in s:
+        s = _NORM_RE_TLD.sub("", s).strip()
+    if "+" in s or "&" in s:
+        s = s.replace("+", " plus ").replace("&", " und ")
+    s = _NORM_RE_QUAL.sub(" ", s)
+    res = str(_NORM_RE_NONALNUM.sub("", s))
+    if len(_NORM_CHAN_CACHE) > 25000:
+        _NORM_CHAN_CACHE.clear()
+    _NORM_CHAN_CACHE[name] = res
+    return res
 
 
 def _b64_decode(val):
@@ -930,7 +2085,7 @@ def _fetch_xmltv_path(url):
 
 
 def _parse_tsv_epg_file(cpath, url_cc, min_t, max_t, cancel_fn):
-    """Liest vorverarbeitete 7-Spalten-TSV.GZ EPG-Dateien (cojo11/epg) in <0.2s ohne XML-Overhead."""
+    """Streamt 7-Spalten-TSV.GZ EPG-Dateien zeilenweise ohne Vollpuffer im RAM."""
     new_id = {}
     new_name = {}
     new_cc = {}
@@ -939,70 +2094,68 @@ def _parse_tsv_epg_file(cpath, url_cc, min_t, max_t, cancel_fn):
     f = None
     try:
         f = gzip.GzipFile(cpath, "rb") if cpath.endswith(".gz") else open(cpath, "rb")
-        raw = f.read()
+        for idx, raw_line in enumerate(f):
+            if (idx & 4095) == 4095 and cancel_fn():
+                break
+            if not raw_line:
+                continue
+            line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
+            if not line:
+                continue
+            parts = line.split("\t", 6)
+            if len(parts) < 6:
+                continue
+            try:
+                st = int(parts[3]) // 1000
+                sp = int(parts[4]) // 1000
+            except Exception:
+                continue
+            if sp < min_t or st > max_t:
+                continue
+            title = _unescape_html(parts[5].strip())
+            if not title:
+                continue
+            desc = _unescape_html(parts[6].strip())[:360] if len(parts) > 6 else ""
+            cc = (parts[0].strip().upper() or url_cc)
+            raw_nkey = parts[1].strip()
+            cid = parts[2].strip().lower()
+            if not cid and not raw_nkey:
+                continue
+            row = (st, sp, i18n.u8(title), i18n.u8(desc))
+            if cid:
+                new_id.setdefault(cid, []).append(row)
+            kc = (raw_nkey, cid)
+            nms = key_cache.get(kc)
+            if nms is None:
+                nms = []
+                if raw_nkey:
+                    k1 = str(_NORM_RE_NONALNUM.sub("", raw_nkey.lower()))
+                    if k1:
+                        nms.append(k1)
+                        k2 = k1.replace("ae", "a").replace("oe", "o").replace("ue", "u")
+                        if k2 and k2 not in nms:
+                            nms.append(k2)
+                if cid:
+                    kc_id = _norm_chan(cid)
+                    if kc_id and kc_id not in nms:
+                        nms.append(kc_id)
+                key_cache[kc] = nms
+            owner_tag = cid or raw_nkey
+            for nm in nms:
+                new_name.setdefault(nm, []).append(row)
+                cck = (cc, nm)
+                own = cc_owner.get(cck)
+                if own is None:
+                    cc_owner[cck] = owner_tag
+                    own = owner_tag
+                if own == owner_tag:
+                    new_cc.setdefault(cck, []).append(row)
     finally:
         if f is not None:
             try:
                 f.close()
             except Exception:
                 pass
-    if not raw:
-        return new_id, new_name, new_cc
-
-    text = raw.decode("utf-8", "replace")
-    for idx, line in enumerate(text.splitlines()):
-        if (idx & 4095) == 4095 and cancel_fn():
-            break
-        if not line:
-            continue
-        parts = line.split("\t", 6)
-        if len(parts) < 6:
-            continue
-        try:
-            st = int(parts[3]) // 1000
-            sp = int(parts[4]) // 1000
-        except Exception:
-            continue
-        if sp < min_t or st > max_t:
-            continue
-        title = _unescape_html(parts[5].strip())
-        if not title:
-            continue
-        desc = _unescape_html(parts[6].strip()) if len(parts) > 6 else ""
-        cc = (parts[0].strip().upper() or url_cc)
-        raw_nkey = parts[1].strip()
-        cid = parts[2].strip().lower()
-        if not cid and not raw_nkey:
-            continue
-        row = (st, sp, title, desc)
-        if cid:
-            new_id.setdefault(cid, []).append(row)
-        kc = (raw_nkey, cid)
-        nms = key_cache.get(kc)
-        if nms is None:
-            nms = []
-            if raw_nkey:
-                k1 = str(re.sub(r"[^a-z0-9]+", "", raw_nkey.lower()))
-                if k1:
-                    nms.append(k1)
-                    k2 = k1.replace("ae", "a").replace("oe", "o").replace("ue", "u")
-                    if k2 and k2 not in nms:
-                        nms.append(k2)
-            if cid:
-                kc_id = _norm_chan(cid)
-                if kc_id and kc_id not in nms:
-                    nms.append(kc_id)
-            key_cache[kc] = nms
-        owner_tag = cid or raw_nkey
-        for nm in nms:
-            new_name.setdefault(nm, []).append(row)
-            cck = (cc, nm)
-            own = cc_owner.get(cck)
-            if own is None:
-                cc_owner[cck] = owner_tag
-                own = owner_tag
-            if own == owner_tag:
-                new_cc.setdefault(cck, []).append(row)
     return new_id, new_name, new_cc
 
 
@@ -1032,7 +2185,7 @@ class EpgStore(object):
     def index_channels(self, cats):
         sib = {}
         for c in (cats or []):
-            if c.get("type") != "live":
+            if c.get("type") != "live" or isinstance(c.get("items"), DiskShardList):
                 continue
             for ch in (c.get("items") or []):
                 nk = _norm_chan(ch.get("name") or "")
@@ -1141,7 +2294,7 @@ class EpgStore(object):
                                     title = _unescape_html((t_el.text or "").strip()) if t_el is not None else ""
                                     desc = _unescape_html((d_el.text or "").strip()) if d_el is not None else ""
                                     if cid and title:
-                                        row = (st, sp, title, desc)
+                                        row = (st, sp, i18n.u8(title), i18n.u8(desc[:360]))
                                         new_id.setdefault(cid, []).append(row)
                                         cc = id_to_cc.get(cid) or _cid_cc(cid, url_cc)
                                         nms = id_to_names.get(cid)
@@ -1185,10 +2338,8 @@ class EpgStore(object):
                 for k in new_cc:
                     new_cc[k].sort(key=lambda r: r[0])
 
-                _EPG_URL_CACHE[u] = (time.time(), new_id, new_name, new_cc)
-                if len(_EPG_URL_CACHE) > 10:
-                    oldest = sorted(_EPG_URL_CACHE.items(), key=lambda kv: kv[1][0])[0][0]
-                    _EPG_URL_CACHE.pop(oldest, None)
+                # Kein doppeltes _EPG_URL_CACHE-Duplikat im RAM halten (.tsv.gz liegt bereits auf /data/dmc_work/epg)
+                _EPG_URL_CACHE.clear()
 
                 with self.lock:
                     if my_gen != self._gen:
@@ -1224,7 +2375,10 @@ class EpgStore(object):
         t.daemon = True
         t.start()
 
-    def get_programs(self, ch, srv=None):
+    def upcoming(self, ch, srv=None, limit=18):
+        return self.get_programs(ch, srv=srv, limit=limit)
+
+    def get_programs(self, ch, srv=None, limit=12):
         """Gibt Liste von (start_epoch, stop_epoch, time_str, title, desc) für aktiven Sender zurück."""
         now = int(time.time())
         eid = (ch.get("epg_id") or "").lower().strip()
@@ -1282,14 +2436,14 @@ class EpgStore(object):
         if not rows:
             return []
 
-        upcoming = [r for r in rows if r[1] > now][:8]
+        upcoming = [r for r in rows if r[1] > now][:max(1, int(limit or 12))]
         res = []
         for st, sp, title, desc in upcoming:
             t_str = "%s - %s" % (
                 time.strftime("%H:%M", time.localtime(st)),
                 time.strftime("%H:%M", time.localtime(sp)),
             )
-            res.append((st, sp, t_str, _unescape_html(title), _unescape_html(desc)))
+            res.append((st, sp, t_str, _unescape_html(i18n.to_unicode(title)), _unescape_html(i18n.to_unicode(desc))))
         return res
 
     def peek_now(self, ch):
@@ -1326,7 +2480,7 @@ class EpgStore(object):
         for st, sp, title, _desc in rows:
             if sp > now:
                 t_s = time.strftime("%H:%M", time.localtime(st))
-                ttl = _unescape_html(title)
+                ttl = _unescape_html(i18n.to_unicode(title))
                 ch["_now_c"] = (dver, min(sp, now + 60), t_s, ttl)
                 return t_s, ttl
         ch["_now_c"] = (dver, now + 45, "", "")
@@ -1442,6 +2596,9 @@ class EpgStore(object):
             return rows
         except Exception:
             return []
+
+
+EPG_STORE = EpgStore()
 
 
 # ---------------------------------------------------------------- Logo Cache

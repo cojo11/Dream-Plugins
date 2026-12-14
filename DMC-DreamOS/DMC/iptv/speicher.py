@@ -406,7 +406,14 @@ def toggle_fav(srv, ch):
 
 def recent_list(srv):
     v = _load_verlauf()
-    return list(v.get("recent", {}).get(server_id(srv), []))
+    # Deckel auch beim Lesen (alte Eintraege aus frueheren Versionen)
+    return list(v.get("recent", {}).get(server_id(srv), []))[:15]
+
+
+def clear_recent():
+    v = _load_verlauf()
+    v["recent"] = {}
+    _save_verlauf(v)
 
 
 def remember_recent(srv, ch):

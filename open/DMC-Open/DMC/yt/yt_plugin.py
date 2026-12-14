@@ -1014,7 +1014,7 @@ class DMCYTMainScreen(Screen):
 
         self["key_red"] = Label("Zurück")
         self["key_green"] = Label("Download")
-        self["key_yellow"] = Label("Suche")
+        self["key_yellow"] = Label("Sortierung")
         self["key_blue"] = Label("Favorit")
         self["hint"] = Label("OK = Start · MENÜ = Bewerten / Optionen · INFO = Details · EXIT")
 
@@ -1043,7 +1043,7 @@ class DMCYTMainScreen(Screen):
                 "cancel": self.press_exit,
                 "red": self.press_back,
                 "green": self.press_download,
-                "yellow": self.open_search,
+                "yellow": self.open_sort,
                 "blue": self.press_blue,
                 "info": self.open_info,
                 "EPGPressed": self.open_info,
@@ -1243,7 +1243,7 @@ class DMCYTMainScreen(Screen):
         fav_keys = set(yt_store.item_key(x) for x in yt_store.favorites())
         res_map = yt_store.all_resumes()
         rows = []
-        for it in self.entries:
+        for it in yt_api.sort_rows(list(self.entries), yt_store.get_sort()):
             ic_nm = it.get("icon_name") or ""
             pref = ""
             if it.get("is_back"):
@@ -1259,7 +1259,11 @@ class DMCYTMainScreen(Screen):
                     pref += "▶ %s · " % yt_store.u8(yt_store.fmt_sec(rsec))
                 elif it.get("duration"):
                     pref += "[%s] " % yt_store.u8(it["duration"])
-            r_obj = {"label": yt_store.u8(pref) + yt_store.u8(it.get("name") or ""), "it": it}
+            lbl = yt_store.u8(pref) + yt_store.u8(it.get("name") or "")
+            _pub = yt_store.to_unicode(it.get("published") or "").strip()
+            if _pub and not it.get("is_action") and not it.get("is_back"):
+                lbl += "  ·  " + yt_store.u8(_pub)
+            r_obj = {"label": lbl, "it": it}
             if ic_nm:
                 r_obj["icon_name"] = ic_nm
             rows.append(r_obj)
@@ -1359,6 +1363,9 @@ class DMCYTMainScreen(Screen):
         if act == "acct_feed":
             self._push_and_load("Meine Konto-Abos", yt_api.load_account_feed)
             return
+        if act == "refresh_now":
+            self._refresh_now()
+            return
         if act == "acct_channels":
             self._push_and_load("Abonnierte Kanäle", yt_api.load_account_channels)
             return
@@ -1372,7 +1379,7 @@ class DMCYTMainScreen(Screen):
                 self._push_and_load(lbl, lambda b=bid, l=lbl: yt_api.load_browse_videos(b, label=l))
             return
         if act == "local_subs_all":
-            self._push_and_load("Lokale Kanal-Abos", yt_api.load_local_subs_feed)
+            self._push_and_load("Lokale Kanal-Abos", yt_api.load_local_subs_feed, force=True)
             return
         if act == "open_channel":
             cid = it.get("channelId") or ""
@@ -1451,7 +1458,7 @@ class DMCYTMainScreen(Screen):
         t.daemon = True
         t.start()
 
-    def _push_and_load(self, title, loader_fn):
+    def _push_and_load(self, title, loader_fn, force=False):
         self.nav_stack.append((self["col2_title"].getText(), self.entries, self["video_list"].getSelectedIndex()))
         self._load_seq += 1
         my_seq = self._load_seq
@@ -1459,7 +1466,7 @@ class DMCYTMainScreen(Screen):
 
         def worker():
             try:
-                res = loader_fn()
+                res = loader_fn(True) if force else loader_fn()
                 err = None
             except Exception as e:
                 res, err = [], str(e)
@@ -1555,6 +1562,14 @@ class DMCYTMainScreen(Screen):
         if not self.nav_stack:
             self._open_cat_row(self.active_cat_row)
 
+    def _refresh_now(self):
+        """Holt die aktuelle Ansicht frisch, ohne den Cache zu benutzen."""
+        yt_api._CH_CACHE.clear()
+        if self.nav_stack:
+            self.press_back()
+            return
+        self._open_cat_row(self.active_cat_row)
+
     def open_video_menu(self):
         cur = self["video_list"].current_raw()
         it = cur.get("it") if cur else None
@@ -1635,6 +1650,28 @@ class DMCYTMainScreen(Screen):
             return
         yt_store.remember_search(q_s)
         self._push_and_load("Suche „%s“" % q_s, lambda: yt_api.search_youtube(q_s, cat_label="Suche: %s" % q_s))
+
+    def open_sort(self):
+        cur = yt_store.get_sort()
+        opts = [
+            ("Neueste zuerst", "new"),
+            ("Aelteste zuerst", "old"),
+            ("A-Z (Titel)", "az"),
+        ]
+        idx = [o[1] for o in opts].index(cur) if cur in [o[1] for o in opts] else 0
+        opts2 = []
+        for i, o in enumerate(opts):
+            opts2.append((("● " if i == idx else "   ") + o[0], o[1]))
+
+        def _picked(res):
+            if not res:
+                return
+            yt_store.set_sort(res[1])
+            self["key_yellow"].setText("Sortierung: %s" % yt_store.sort_label(res[1]))
+            self._refresh_rows(keep_idx=0)
+
+        self.session.openWithCallback(_picked, ChoiceBox,
+            title="Sortierung (gilt fuer alle Listen):", list=opts2)
 
     def open_search(self):
         def on_q(q):

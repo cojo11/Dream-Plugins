@@ -1849,6 +1849,7 @@ class DMCSettingsScreen(Screen):
             {"label": "» Aufnahme- & Timer-Manager (%d aktiv · %d Timer) …" % (act_c, tm_c), "act": "rec_mgr"},
             {"label": "Timer Vorlauf / Nachlauf   ·   %d / %d Min." % (pre_m, post_m), "act": "timer_pad"},
             {"label": "Temporären Cache (/tmp: Bilder & EPG) leeren   ·   %d Dateien (%.1f MB)" % (c_cnt, c_mb), "act": "clear_cache"},
+            {"label": "▸ Verlauf „Zuletzt gesehen“ leeren (%d Einträge) …" % portale.combined_recent_count(), "act": "clear_recent"},
             {"label": "── PLAYER & IPTV (LINEA) ──", "is_header": True},
             {"label": "» IPTV Server & M3U-Listen verwalten (%d gespeichert) …" % len(iptv_speicher.servers_all()), "act": "servers"},
             {"label": "VOD & Serien Sortierung   ·   %s" % mc_store.u8(iptv_api.vod_sort_long(ist.get("vod_sort", "added"))), "act": "vod_sort"},
@@ -2066,6 +2067,27 @@ class DMCSettingsScreen(Screen):
                     iptv_speicher.save_settings(s)
                     self._render(keep=idx)
             self.session.openWithCallback(_picked_lang, ChoiceBox, title="Sprache für IPTV-Menüs:", list=opts)
+        elif act == "clear_recent":
+            def _on_clear(ans):
+                if not ans:
+                    return
+                n = portale.combined_recent_count()
+                mc_store.clear_recent()
+                try:
+                    yt_store.clear_recent()
+                except Exception:
+                    pass
+                try:
+                    for _srv in portale._unique_iptv_servers():
+                        iptv_speicher.clear_recent()
+                        break
+                except Exception:
+                    pass
+                self._render(keep=idx)
+                self.session.open(MessageBox, "Verlauf geleert (%d Einträge entfernt)." % n, MessageBox.TYPE_INFO, timeout=2)
+            self.session.openWithCallback(_on_clear, MessageBox,
+                "Verlauf „Zuletzt gesehen“ wirklich leeren?\n\nEs werden alle Einträge aus DMC-Portalen, YouTube und IPTV entfernt. Favoriten bleiben erhalten.",
+                MessageBox.TYPE_YESNO)
         elif act == "clear_cache":
             rem = mc_store.clear_thumbs_cache()
             self._render(keep=idx)

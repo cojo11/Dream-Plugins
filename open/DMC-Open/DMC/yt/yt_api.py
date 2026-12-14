@@ -107,7 +107,114 @@ CATEGORIES = [
 ]
 
 _CAT_CACHE = {}
+_CH_CACHE = {}
+_CH_TTL = 600
 _THUMB_SEM = threading.Semaphore(4)
+
+_REL_UNITS = {
+    "sekunde": 1, "sekunden": 1, "second": 1, "seconds": 1,
+    "minute": 60, "minuten": 60, "min": 60,
+    "stunde": 3600, "stunden": 3600, "hour": 3600, "hours": 3600,
+    "tag": 86400, "tagen": 86400, "tage": 86400, "day": 86400, "days": 86400,
+    "woche": 604800, "wochen": 604800, "week": 604800, "weeks": 604800,
+    "monat": 2592000, "monaten": 2592000, "month": 2592000, "months": 2592000,
+    "jahr": 31536000, "jahren": 31536000, "year": 31536000, "years": 31536000,
+}
+
+
+def _age_secs(it):
+    """Wie alt ist ein Eintrag in Sekunden? Kleiner = neuer.
+
+    Kann ISO-Datum ("2026-12-13 23:00") und YouTubes relative Angabe
+    ("vor 2 Tagen", "2 days ago"). Unbekanntes landet ganz hinten.
+    """
+    if it.get("_age") is not None:
+        try:
+            return float(it["_age"])
+        except Exception:
+            pass
+    pub = yt_store.to_unicode(it.get("published") or "").strip()
+    if pub:
+        m = re.match(r"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})", pub)
+        if m:
+            try:
+                t = time.mktime((int(m.group(1)), int(m.group(2)), int(m.group(3)),
+                                 int(m.group(4)), int(m.group(5)), 0, 0, 0, -1))
+                return max(0.0, time.time() - t)
+            except Exception:
+                pass
+        low = pub.lower()
+        # Der Datumsteil kann irgendwo stehen - YouTube klebt ihn an den
+        # Kanalnamen ("PCB Solder54.515vor 9 Tagen"). Deshalb alle
+        # Zahl+Wort-Paare durchgehen und das erste mit bekannter Einheit nehmen.
+        for m in re.finditer(r"(\d+)\s*([a-z\u00e4\u00f6\u00fc]+)", low):
+            n = int(m.group(1))
+            w = m.group(2)
+            mult = _REL_UNITS.get(w) or _REL_UNITS.get(w.rstrip("s")) or _REL_UNITS.get(w.rstrip("en"))
+            if mult:
+                return float(n * mult)
+    return 1e12
+
+
+def sort_rows(rows, mode="new"):
+    """Sortiert Video-Eintraege nach Modus, Aktionen und Zurueck bleiben oben."""
+    if not rows:
+        return rows
+    kopf = [r for r in rows if r.get("is_action") or r.get("is_back")]
+    vids = [r for r in rows if not (r.get("is_action") or r.get("is_back"))]
+    if mode == "az":
+        vids.sort(key=lambda x: yt_store.to_unicode(x.get("name") or "").lower())
+    elif mode == "old":
+        vids.sort(key=_age_secs, reverse=True)
+    else:
+        vids.sort(key=_age_secs)
+    return kopf + vids
+
+
+def _fill_missing_pub(rows):
+    """Eintraegen ohne Datum eine Ersatzposition geben.
+
+    YouTube liefert den Feed bereits neueste-zuerst. Wer kein Datum im
+    Eintrag hat, bekommt das Alter seines Nachbarn, damit die Reihenfolge
+    des Feeds erhalten bleibt statt ans Ende zu rutschen.
+    """
+    if not rows:
+        return rows
+    n = len(rows)
+    ages = []
+    for r in rows:
+        v = _age_secs(r)
+        ages.append(None if v >= 1e12 else v)
+    letzte = None
+    for i in range(n):
+        if ages[i] is None:
+            ages[i] = letzte
+        else:
+            letzte = ages[i]
+    naechste = None
+    for i in range(n - 1, -1, -1):
+        if ages[i] is None:
+            ages[i] = naechste
+        else:
+            naechste = ages[i]
+    for i, r in enumerate(rows):
+        v = ages[i]
+        if v is None:
+            r["_age"] = 1e12
+        else:
+            r["_age"] = float(v) + i * 0.001
+    return rows
+
+
+def _sort_newest(rows):
+    """Sortiert Video-Eintraege nach Aktualitaet, Aktionen bleiben oben."""
+    if not rows:
+        return rows
+    kopf = [r for r in rows if r.get("is_action") or r.get("is_back")]
+    vids = [r for r in rows if not (r.get("is_action") or r.get("is_back"))]
+    vids.sort(key=_age_secs)
+    return kopf + vids
+_THUMB_MAX = 700
 
 
 def _ssl_ctx():
@@ -467,8 +574,15 @@ def _extract_videos(data, cat_label="YouTube", skip_ids=None, limit=60, default_
                     ttl = (meta.get("title") or {}).get("content") or "YouTube Video"
                     rows = ((meta.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
                     ch = ""
+                    pub = ""
                     if rows and rows[0].get("metadataParts"):
-                        ch = (rows[0]["metadataParts"][0].get("text") or {}).get("content") or ""
+                        _parts = rows[0]["metadataParts"]
+                        ch = (_parts[0].get("text") or {}).get("content") or ""
+                        for _p in reversed(_parts):
+                            _t = ((_p.get("text") or {}).get("content") or "").strip()
+                            if _t and _age_secs({"published": _t}) < 1e12:
+                                pub = _t
+                                break
                     out.append({
                         "videoId": vid,
                         "id": vid,
@@ -477,6 +591,7 @@ def _extract_videos(data, cat_label="YouTube", skip_ids=None, limit=60, default_
                         "channelId": "",
                         "duration": "",
                         "duration_s": 0,
+                        "published": yt_store.to_unicode(pub).strip(),
                         "cat_name": "%s · %s" % (cat_label, ch) if ch else cat_label,
                         "logo": "https://i.ytimg.com/vi/%s/hqdefault.jpg" % vid,
                         "plot": ch or ttl,
@@ -489,6 +604,7 @@ def _extract_videos(data, cat_label="YouTube", skip_ids=None, limit=60, default_
                 walk(x)
 
     walk(data)
+    _fill_missing_pub(out)
     if default_channel or default_channel_id:
         for it in out:
             if default_channel and not it.get("channel"):
@@ -677,11 +793,10 @@ def load_channel_rss(channel_id, channel_name=""):
                 })
             if out:
                 return out
-        except Exception:
-            pass
-    if channel_name:
-        return search_youtube(channel_name, cat_label="Kanal: %s" % channel_name)
-    return []
+            raise RuntimeError("RSS-Feed von %s ist leer." % cid)
+        except Exception as e:
+            raise RuntimeError("RSS-Feed %s nicht lesbar: %s" % (cid, e))
+    raise RuntimeError("Ungueltige Kanal-ID: %s" % (cid or "(leer)"))
 
 
 
@@ -711,6 +826,7 @@ def load_channel_videos(channel_id, channel_name=""):
                     default_channel_id=cid,
                 )
                 if vids:
+                    vids = _sort_newest(vids)
                     nxt_tok = _extract_continuation_token(data)
                     if nxt_tok:
                         vids.append(_make_next_page_item(
@@ -733,18 +849,41 @@ def load_channel_videos(channel_id, channel_name=""):
                 return vids
         except Exception:
             pass
-    return load_channel_rss(cid, cname)
+    if cid.startswith("UC"):
+        return load_channel_rss(cid, cname)
+    if cname:
+        return search_youtube(cname, cat_label="Kanal: %s" % cname)
+    return []
 
 
-def load_local_subs_feed():
+def load_local_subs_feed(force=False):
+    """Neueste Videos aller am TV gemerkten Kanaele.
+
+    force=False liefert den Stand aus dem Cache (10 Minuten), force=True
+    holt immer frisch. Schlaegt ein Kanal fehl, wird das gemeldet statt
+    still auf eine Suche auszuweichen - sonst steht ewig dieselbe Liste da.
+    """
     subs = yt_store.subscriptions()
     if not subs:
         return []
+    now = time.time()
+    hit = _CH_CACHE.get("local_subs")
+    if hit and not force and (now - hit[0]) < _CH_TTL:
+        return list(hit[1])
+
     bucket = []
+    errs = []
     lock = threading.Lock()
 
     def w(s):
-        rows = load_channel_rss(s.get("channelId"), s.get("channel") or "")
+        cid = s.get("channelId") or ""
+        cname = s.get("channel") or ""
+        try:
+            rows = load_channel_rss(cid, cname)
+        except Exception as e:
+            with lock:
+                errs.append("%s: %s" % (cname or cid, e))
+            return
         with lock:
             bucket.extend(rows)
 
@@ -755,16 +894,21 @@ def load_local_subs_feed():
         t.start()
         threads.append(t)
     for t in threads:
-        t.join(8.0)
+        t.join(6.0)
 
     seen = set()
     uniq = []
-    for it in sorted(bucket, key=lambda x: x.get("published") or "", reverse=True):
+    for it in sort_rows(bucket, "new"):
         vid = it.get("videoId")
         if vid and vid not in seen:
             seen.add(vid)
             uniq.append(it)
-    return uniq[:60]
+    res = _fill_missing_pub(uniq[:60])
+    if res:
+        _CH_CACHE["local_subs"] = (now, list(res))
+    if errs and not res:
+        raise RuntimeError("Kein Kanal lieferte Daten. " + " | ".join(errs[:3]))
+    return res
 
 
 def _auth_client():
@@ -774,18 +918,82 @@ def _auth_client():
     return WEB_CTX, WEB_UA
 
 
+def load_account_subs_feed(force=False):
+    """Neueste Videos je abonniertem Kanal, echt nach Datum sortiert.
+
+    Statt sich auf die Reihenfolge des Konto-Feeds zu verlassen (die keine
+    Datumsangaben mitliefert), wird jeder Kanal einzeln ueber seinen
+    RSS-Feed gefragt - der liefert ein exaktes Datum. Danach wird gemischt
+    und nach Alter sortiert.
+    """
+    now = time.time()
+    hit = _CH_CACHE.get("acct_subs")
+    if hit and not force and (now - hit[0]) < _CH_TTL:
+        return list(hit[1])
+
+    chans = []
+    seen_c = set()
+    for r in load_account_channels():
+        cid = r.get("channelId") or ""
+        if cid.startswith("UC") and cid not in seen_c:
+            seen_c.add(cid)
+            chans.append((cid, r.get("channel") or r.get("name") or cid))
+    if not chans:
+        return []
+
+    bucket = []
+    lock = threading.Lock()
+
+    def w(cid, cname):
+        try:
+            rows = load_channel_rss(cid, cname)
+        except Exception:
+            return
+        with lock:
+            bucket.extend(rows[:3])
+
+    threads = []
+    for cid, cname in chans[:40]:
+        t = threading.Thread(target=w, args=(cid, cname))
+        t.daemon = True
+        t.start()
+        threads.append(t)
+    for t in threads:
+        t.join(6.0)
+
+    seen = set()
+    uniq = []
+    for it in sort_rows(bucket, "new"):
+        vid = it.get("videoId")
+        if vid and vid not in seen:
+            seen.add(vid)
+            uniq.append(it)
+    res = uniq[:60]
+    if res:
+        _CH_CACHE["acct_subs"] = (now, list(res))
+    return res
+
+
 def load_account_feed():
     if not yt_store.has_account():
         raise RuntimeError("Kein YouTube-Konto verbunden.")
-    ctx, ua = _auth_client()
-    data = _post_json("https://www.youtube.com/youtubei/v1/browse", {
-        "context": {"client": ctx},
-        "browseId": "FEsubscriptions",
-    }, ua=ua, use_auth=True)
-    res = _extract_videos(data, cat_label="Abo-Feed", limit=60)
+    res = []
+    data = {}
+    try:
+        res = load_account_subs_feed()
+    except Exception:
+        res = []
+    if not res:
+        ctx, ua = _auth_client()
+        data = _post_json("https://www.youtube.com/youtubei/v1/browse", {
+            "context": {"client": ctx},
+            "browseId": "FEsubscriptions",
+        }, ua=ua, use_auth=True)
+        res = _extract_videos(data, cat_label="Abo-Feed", limit=60)
     if not res:
         raise RuntimeError("Konto-Abos konnten nicht geladen werden (bitte ggf. neu anmelden).")
-    nxt_tok = _extract_continuation_token(data)
+    nxt_tok = _extract_continuation_token(data) if data else None
+    res = _sort_newest(res)
     if nxt_tok:
         res.append(_make_next_page_item(nxt_tok, endpoint="browse", cat_label="Abo-Feed", page_num=2, use_auth=True))
     return res
@@ -1142,7 +1350,7 @@ def _dedup_videos(*lists):
     return out
 
 
-def load_category(cat_id):
+def load_category(cat_id, force=False):
     logged = yt_store.has_account()
     subs = yt_store.subscriptions()
 
@@ -1157,9 +1365,11 @@ def load_category(cat_id):
                 rem = load_browse_videos("FEhistory", label="Verlauf")
             except Exception:
                 rem = []
-        return _dedup_videos(loc, rem)
+        return _dedup_videos(loc, rem)[:yt_store.RECENT_MAX]
 
     if cat_id == "subs":
+        if force:
+            _CH_CACHE.pop("local_subs", None)
         rows = []
         if logged:
             rows.append({
@@ -1485,8 +1695,15 @@ def load_related(video_id):
                     ttl = (meta.get("title") or {}).get("content") or "YouTube Video"
                     rows = ((meta.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
                     ch = ""
+                    pub = ""
                     if rows and rows[0].get("metadataParts"):
-                        ch = (rows[0]["metadataParts"][0].get("text") or {}).get("content") or ""
+                        _parts = rows[0]["metadataParts"]
+                        ch = (_parts[0].get("text") or {}).get("content") or ""
+                        for _p in reversed(_parts):
+                            _t = ((_p.get("text") or {}).get("content") or "").strip()
+                            if _t and _age_secs({"published": _t}) < 1e12:
+                                pub = _t
+                                break
                     out.append({
                         "videoId": vid,
                         "id": vid,
@@ -1495,6 +1712,7 @@ def load_related(video_id):
                         "channelId": "",
                         "duration": "",
                         "duration_s": 0,
+                        "published": yt_store.to_unicode(pub).strip(),
                         "cat_name": "Ähnlich · %s" % ch if ch else "Ähnliches Video",
                         "logo": "https://i.ytimg.com/vi/%s/hqdefault.jpg" % vid,
                         "plot": ch or ttl,
@@ -1508,6 +1726,32 @@ def load_related(video_id):
 
     walk(data)
     return out[:25]
+
+
+def _prune_thumbs():
+    """Haelt den Vorschaubild-Cache klein, damit /tmp nicht volllaeuft."""
+    try:
+        d = yt_store.LOGO_CACHE
+        if not os.path.isdir(d):
+            return
+        names = os.listdir(d)
+        if len(names) <= _THUMB_MAX:
+            return
+        files = []
+        for fn in names:
+            fp = os.path.join(d, fn)
+            try:
+                files.append((os.path.getmtime(fp), fp))
+            except Exception:
+                pass
+        files.sort()
+        for _mt, fp in files[:len(files) - _THUMB_MAX]:
+            try:
+                os.remove(fp)
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 
 def fetch_thumb_async(url, cb):
@@ -1538,6 +1782,7 @@ def fetch_thumb_async(url, cb):
                     if os.path.exists(path):
                         os.remove(path)
                     os.rename(tmp, path)
+                    _prune_thumbs()
                     cb(u, path)
             except Exception:
                 pass

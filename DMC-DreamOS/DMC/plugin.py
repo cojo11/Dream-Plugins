@@ -472,7 +472,13 @@ class MCList(MenuList):
         is_act = (idx == self._active_idx) or (is_dict and bool(item.get("box_active")))
         is_chan = is_dict and bool(item.get("is_chan"))
         sub_txt = item.get("sub_txt", "") if is_chan else ""
-        main_px = self._measure_px(lbl) if (is_chan and sub_txt) else 0
+        if is_chan and sub_txt:
+            if len(self._raw) <= 1200 or is_cur:
+                main_px = self._measure_px(lbl)
+            else:
+                main_px = int((len(mc_store.to_unicode(lbl)) + 2) * self._font_big_px * 0.52)
+        else:
+            main_px = 0
         ic_nm = item.get("icon_name", "") if is_dict else ""
         return mc_skin.make_row_entry(
             item, lbl, self._w, self._row_h,
@@ -1528,24 +1534,26 @@ class DMCCatFilterScreen(Screen):
         self._on_save_cb = on_save_cb
         self._dirty = False
 
-        self["title"] = Label("%s · Kategorien" % mc_store.u8(mc_store.DMC_TITLE))
-        self["sub"] = Label("OK = Ein-/Ausblenden   ·   BLAU = Alle einblenden   ·   GRÜN / EXIT = Speichern")
-        self["hint"] = Label("OK = Umschalten   ·   BLAU = Alle an   ·   GRÜN = Speichern   ·   ROT = Abbruch")
+        self["title"] = Label("%s · Kategorien bearbeiten" % mc_store.u8(mc_store.DMC_TITLE))
+        self["sub"] = Label("OK = Ein/Aus   ·   GELB = Auswahl umkehren   ·   BLAU = Alle ab-/anwählen   ·   GRÜN = Speichern")
+        self["hint"] = Label("OK = Umschalten   ·   GELB = Umkehren   ·   BLAU = Alle ab/an   ·   GRÜN = Speichern   ·   ROT = Abbruch")
         lw = iptv_ui_skin.desktop_wh()[0] - iptv_ui_skin.sx(228)
         self["list"] = MCList(lw, mc_skin.sy(54), font_big=24, font_small=18)
         self["list"].set_focused(True)
 
         self["actions"] = ActionMap(
-            ["OkCancelActions", "ColorActions", "DirectionActions"],
+            ["OkCancelActions", "ColorActions", "DirectionActions", "ChannelSelectBaseActions"],
             {
                 "ok": self._toggle_row,
                 "green": self._save_close,
                 "cancel": self._back_or_save,
                 "red": self._discard_close,
-                "blue": self._show_all,
-                "yellow": self._show_all,
+                "blue": self._toggle_all,
+                "yellow": self._invert_all,
                 "up": self["list"].up,
                 "down": self["list"].down,
+                "nextBouquet": self["list"].pageUp,
+                "prevBouquet": self["list"].pageDown,
             },
             -1,
         )
@@ -1582,8 +1590,29 @@ class DMCCatFilterScreen(Screen):
             self._dirty = True
         self._render(keep=idx)
 
-    def _show_all(self):
-        self._hidden.clear()
+    def _toggle_all(self):
+        # Alle Unterkategorien + alle Hauptkategorien bis auf die erste abwählen (bzw. wieder alle aktivieren)
+        all_ids = [c.get("id") for c in self._all_cats if c.get("id")]
+        first_main = next((c.get("id") for c in self._all_cats if not c.get("is_sub") and c.get("id")), None)
+        max_hide = set(x for x in all_ids if x != first_main)
+        if max_hide and max_hide.issubset(self._hidden):
+            self._hidden.clear()
+        else:
+            self._hidden = set(max_hide)
+        self._dirty = True
+        self._render(keep=self["list"].getSelectedIndex())
+
+    def _invert_all(self):
+        new_h = set()
+        for c in self._all_cats:
+            cid = c.get("id")
+            if cid and cid not in self._hidden:
+                new_h.add(cid)
+        # Mindestens eine Hauptkategorie sichtbar halten
+        mains = [c.get("id") for c in self._all_cats if not c.get("is_sub") and c.get("id")]
+        if mains and all(m in new_h for m in mains):
+            new_h.discard(mains[0])
+        self._hidden = new_h
         self._dirty = True
         self._render(keep=self["list"].getSelectedIndex())
 
@@ -1727,6 +1756,7 @@ class DMCSettingsScreen(Screen):
             {"label": "▸ Aufnahme- & Timer-Manager (%d aktiv · %d Timer) …" % (act_c, tm_c), "act": "rec_mgr"},
             {"label": "Timer Vorlauf / Nachlauf   ·   %d / %d Min." % (pre_m, post_m), "act": "timer_pad"},
             {"label": "Temporären Cache (/tmp: Bilder & EPG) leeren   ·   %d Dateien (%.1f MB)" % (c_cnt, c_mb), "act": "clear_cache"},
+            {"label": "▸ Verlauf „Zuletzt gesehen“ leeren (%d Einträge) …" % portale.combined_recent_count(), "act": "clear_recent"},
             {"label": "── PLAYER & IPTV (LINEA) ──", "is_header": True},
             {"label": "▸ IPTV Server & M3U-Listen verwalten (%d gespeichert) …" % len(iptv_speicher.servers_all()), "act": "servers"},
             {"label": "VOD & Serien Sortierung   ·   %s" % mc_store.u8(iptv_api.vod_sort_long(ist.get("vod_sort", "added"))), "act": "vod_sort"},
@@ -1943,6 +1973,27 @@ class DMCSettingsScreen(Screen):
                     iptv_speicher.save_settings(s)
                     self._render(keep=idx)
             self.session.openWithCallback(_picked_lang, ChoiceBox, title="Sprache für IPTV-Menüs:", list=opts)
+        elif act == "clear_recent":
+            def _on_clear(ans):
+                if not ans:
+                    return
+                n = portale.combined_recent_count()
+                mc_store.clear_recent()
+                try:
+                    yt_store.clear_recent()
+                except Exception:
+                    pass
+                try:
+                    for _srv in portale._unique_iptv_servers():
+                        iptv_speicher.clear_recent()
+                        break
+                except Exception:
+                    pass
+                self._render(keep=idx)
+                self.session.open(MessageBox, "Verlauf geleert (%d Einträge entfernt)." % n, MessageBox.TYPE_INFO, timeout=2)
+            self.session.openWithCallback(_on_clear, MessageBox,
+                "Verlauf „Zuletzt gesehen“ wirklich leeren?\n\nEs werden alle Einträge aus DMC-Portalen, YouTube und IPTV entfernt. Favoriten bleiben erhalten.",
+                MessageBox.TYPE_YESNO)
         elif act == "clear_cache":
             rem = mc_store.clear_thumbs_cache()
             self._render(keep=idx)
@@ -2262,6 +2313,12 @@ class LineaMCMainScreen(Screen):
         except Exception:
             pass
         _stop_all_dmc_streams()
+        try:
+            from .iptv import iptv_api as _iptv_api
+            _iptv_api.clear_playlist_work()
+        except Exception:
+            pass
+        mc_store.cleanup_work_dir(keep_epg=False)
         if self._suspended_http_service and not mc_store.is_in_standby():
             try:
                 if not self.session.nav.getCurrentlyPlayingServiceReference():
@@ -3699,6 +3756,7 @@ def autostart(reason, **kwargs):
     elif reason == 1:
         iptv_aufnahmen.shutdown_all()
         yt_api.PROXY.stop_active_streams()
+        mc_store.cleanup_work_dir(keep_epg=False)
 
 
 def Plugins(**kwargs):

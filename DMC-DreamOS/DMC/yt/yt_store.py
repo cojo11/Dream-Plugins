@@ -13,6 +13,7 @@ STATE_FILE = os.path.join(DATA_DIR, "state.json")
 COOKIES_FILE = os.path.join(DATA_DIR, "cookies.json")
 OAUTH_FILE = os.path.join(DATA_DIR, "oauth.json")
 LOGO_CACHE = "/tmp/dmc_cache/yt_thumbs"
+RECENT_MAX = 15
 _LOCK = threading.Lock()
 
 
@@ -198,9 +199,43 @@ def set_video_rating(it, rating):
     return rating
 
 
+SORT_MODES = ("new", "old", "az")
+
+
+def get_sort():
+    try:
+        m = _load_state().get("yt_sort") or "new"
+    except Exception:
+        m = "new"
+    return m if m in SORT_MODES else "new"
+
+
+def set_sort(mode):
+    if mode not in SORT_MODES:
+        mode = "new"
+    with _LOCK:
+        st = _load_state()
+        st["yt_sort"] = mode
+        _save_state(st)
+    return mode
+
+
+def sort_label(mode):
+    return {"new": "Neueste zuerst", "old": "Aelteste zuerst", "az": "A-Z"}.get(mode, "Neueste zuerst")
+
+
 def recent_list():
     with _LOCK:
-        return list(_load_state().get("recent") or [])
+        # Deckel auch beim Lesen: alte Eintraege aus frueheren Versionen
+        # werden sofort nicht mehr angezeigt und beim naechsten Speichern gekappt.
+        return list(_load_state().get("recent") or [])[:RECENT_MAX]
+
+
+def clear_recent():
+    with _LOCK:
+        st = _load_state()
+        st["recent"] = []
+        _save_state(st)
 
 
 def remember_recent(it):
@@ -224,7 +259,7 @@ def remember_recent(it):
             "is_live": bool(it.get("is_live")),
         }
         rec.insert(0, slim)
-        st["recent"] = rec[:100]
+        st["recent"] = rec[:RECENT_MAX]
         _save_state(st)
 
 

@@ -31,7 +31,7 @@ LEGACY_FLASH_CACHE_DIRS = (
     "/data/lineamediacenter",
     "/etc/enigma2/lineamediacenter",
 )
-DMC_VERSION = "4.0"
+DMC_VERSION = "4.1"
 DMC_PLUGIN_NAME = "DMC"
 DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
 _LOCK = threading.Lock()
@@ -181,7 +181,14 @@ def toggle_fav(item):
 
 
 def recent_list():
-    return list(_load().get("recent", []))
+    # Deckel auch beim Lesen (alte Eintraege aus frueheren Versionen)
+    return list(_load().get("recent", []))[:15]
+
+
+def clear_recent():
+    d = _load()
+    d["recent"] = []
+    _save(d)
 
 
 def remember_recent(item):
@@ -194,8 +201,8 @@ def remember_recent(item):
     clean = dict(item)
     clean.pop("_resolver", None)
     rec.insert(0, clean)
-    if len(rec) > 30:
-        rec[:] = rec[:30]
+    if len(rec) > 15:
+        rec[:] = rec[:15]
     _save(d)
 
 

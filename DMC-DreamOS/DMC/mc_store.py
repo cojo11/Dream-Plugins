@@ -20,6 +20,7 @@ ALL_TMP_CACHE_DIRS = (
     os.path.join(TMP_CACHE_ROOT, "epg"),
 )
 LEGACY_FLASH_CACHE_DIRS = (
+    "/data/dmc_work",
     "/data/lineaiptv/epg",
     "/etc/enigma2/lineaiptv/epg",
     "/data/lineaiptv/logos",
@@ -31,7 +32,7 @@ LEGACY_FLASH_CACHE_DIRS = (
     "/data/lineamediacenter",
     "/etc/enigma2/lineamediacenter",
 )
-DMC_VERSION = "4.0"
+DMC_VERSION = "4.1"
 DMC_PLUGIN_NAME = "DMC"
 DMC_TITLE = "DMC - DreamMultiMediaCenter v%s" % DMC_VERSION
 _LOCK = threading.Lock()
@@ -171,7 +172,14 @@ def toggle_fav(item):
 
 
 def recent_list():
-    return list(_load().get("recent", []))
+    # Deckel auch beim Lesen (alte Eintraege aus frueheren Versionen)
+    return list(_load().get("recent", []))[:15]
+
+
+def clear_recent():
+    d = _load()
+    d["recent"] = []
+    _save(d)
 
 
 def remember_recent(item):
@@ -184,8 +192,8 @@ def remember_recent(item):
     clean = dict(item)
     clean.pop("_resolver", None)
     rec.insert(0, clean)
-    if len(rec) > 30:
-        rec[:] = rec[:30]
+    if len(rec) > 15:
+        rec[:] = rec[:15]
     _save(d)
 
 
@@ -317,7 +325,7 @@ def cleanup_legacy_caches():
                 pass
 
 
-def prune_tmp_caches(max_img_mb=35):
+def prune_tmp_caches(max_img_mb=12):
     """Hält die Bilder- und EPG-Caches in /tmp/dmc_cache schlank."""
     now = time.time()
     epg_dir = os.path.join(TMP_CACHE_ROOT, "epg")
@@ -378,23 +386,34 @@ def thumbs_cache_info():
     return cnt, total_b / (1024.0 * 1024.0)
 
 
-def clear_thumbs_cache():
-    cleanup_legacy_caches()
-    removed = 0
-    for cdir in ALL_TMP_CACHE_DIRS:
-        if os.path.isdir(cdir):
+def cleanup_work_dir(keep_epg=False):
+    """Bereinigt temporäre RAM-Caches in /tmp (und entfernt evtl. alte /data/dmc_work Reste komplett)."""
+    if os.path.exists("/data/dmc_work"):
+        try:
+            shutil.rmtree("/data/dmc_work", ignore_errors=True)
+        except Exception:
+            pass
+    if not keep_epg:
+        for t_dir in (TMP_CACHE_ROOT, "/tmp/dmc_yt_hls"):
+            if os.path.exists(t_dir):
+                try:
+                    shutil.rmtree(t_dir, ignore_errors=True)
+                except Exception:
+                    pass
+        return
+    for sub in ("thumbs", "yt_thumbs", "iptv_logos"):
+        sp = os.path.join(TMP_CACHE_ROOT, sub)
+        if os.path.exists(sp):
             try:
-                for fn in os.listdir(cdir):
-                    fp = os.path.join(cdir, fn)
-                    if os.path.isfile(fp):
-                        try:
-                            os.remove(fp)
-                            removed += 1
-                        except Exception:
-                            pass
+                shutil.rmtree(sp, ignore_errors=True)
             except Exception:
                 pass
-    return removed
+
+
+def clear_thumbs_cache():
+    cleanup_legacy_caches()
+    cleanup_work_dir(keep_epg=False)
+    return 1
 
 
 def migrate_bluepanel_entry():

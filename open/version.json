@@ -1,5 +1,5 @@
 {
-  "version": "4.0",
-  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_4.0_all.ipk",
-  "changelog": "• YouTube-Seitenblättern (30 Videos/Seite + „» Nächste Seite laden“ in Kanälen, Playlists, Abos & Suche)\n• YouTube- & Mediathek-MP4-Downloads: Umlaut-Sicherheit (Ä/Ö/Ü/ß) + echte Live-Prozentanzeige, MB/s & Poster/.txt/.meta\n• Bessere 55\"+ TV-Lesbarkeit: Schriftgröße global +7 % & Unterkategorien links deutlich größer in reinem Weiß"
+  "version": "4.1",
+  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_4.1_all.ipk",
+  "changelog": "• Abo-Liste („Meine Abonnements“) zeigt jetzt das neueste Video oben, gemischt nach Erscheinungsdatum statt nach Kanal\n• Pro abonniertem Kanal wird der RSS-Feed abgefragt (exaktes Upload-Datum), alle Einträge werden gemischt und sortiert – für jedes angemeldete Konto\n• Datum steht in jeder Listenzeile („· vor 9 Tagen“)\n• Datum wird überall im Text erkannt (Kanalname klebt bei YouTube direkt davor)\n• Verlauf „Zuletzt gesehen“ auf 15 begrenzt, auch beim Lesen alter Einträge, plus Menüpunkt zum Leeren\n• GELB in der Videoliste = Sortierung (Neueste / Älteste / A-Z)\n• Leere Abo-Liste behoben (Fehler in der Konto-Abfrage)"
 }
