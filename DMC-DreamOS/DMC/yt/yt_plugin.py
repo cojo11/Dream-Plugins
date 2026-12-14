@@ -1613,7 +1613,7 @@ class DMCYTMainScreen(Screen):
             if not res:
                 return
             yt_store.set_sort(res[1])
-            self["key_yellow"].setText("Sortierung: %s" % yt_store.sort_label(res[1]))
+            self["key_yellow"].setText(mc_store.u8("Sortierung: %s" % yt_store.sort_label(res[1])))
             self._refresh_rows(keep_idx=0)
 
         self.session.openWithCallback(_picked, ChoiceBox,

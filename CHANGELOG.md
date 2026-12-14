@@ -1,5 +1,26 @@
 # Changelog – DMC (DreamMultiMediaCenter)
 
+## 4.2 – 2026-12-14
+
+### IPTV-Abfrage beschleunigt
+- Der Start einer Xtream-Playlist dauert 0,6 s statt 4,2 s. Beim Start werden nur
+  noch die Kategorien geholt (Lazy-On-Demand, wie es XStreamity macht), nicht mehr
+  die komplette Senderliste.
+- Die Sender einer Live-Kategorie kommen beim Öffnen nach: 0,3 s für eine Kategorie
+  mit 34 Sendern, 0,4 s für eine mit 185.
+- „Alle Sender" lädt im Hintergrund (`load_all_live`) und verteilt die 39.766 Sender
+  zlib-komprimiert auf die Kategorien – rund 1 MB RAM, kein Flash-Write.
+- Speicher: nach dem Start 16,7 MB statt 32 MB, nach „Alle Sender" 34,8 MB statt
+  65,6 MB. Die Zahl gleichzeitig entpackter Kategorien bleibt auf 20 begrenzt (LRU),
+  Live läuft durch dieselbe Bremse wie VOD und Serien.
+- VOD und Serien waren schon lazy; daran ändert sich nichts.
+
+### Crash behoben
+- Gelbe Taste → Sortierung umstellen stürzte ab: `TypeError: in method
+  'eLabel_setText', argument 2 of type 'std::string const &'`. `yt_store.sort_label()`
+  liefert durch `unicode_literals` ein `unicode`-Objekt, `eLabel.setText` will aber
+  `std::string`. Jetzt geht der Text durch `mc_store.u8()`.
+
 ## 4.1 – 2026-12-14
 
 ### Abo-Liste

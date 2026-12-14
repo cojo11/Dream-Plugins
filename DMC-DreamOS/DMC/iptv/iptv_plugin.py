@@ -2913,6 +2913,7 @@ class LineaMainScreen(Screen):
                 self._rebuild_cat_column()
                 rows_now = self["cat_list"].raw_items()
                 tot_live = sum(len(c.get("items") or []) for c in cats if c.get("type") == "live")
+                n_lazy_live = sum(1 for c in cats if c.get("type") == "live" and c.get("lazy") and not c.get("loaded"))
                 start_row = 1 if len(rows_now) > 1 and rows_now[1].get("kind") == "all" else 0
                 if self.start_mode in ("vod", "series"):
                     has_lazy_vs = any(c.get("lazy") and c.get("type") == self.start_mode for c in cats)
@@ -2924,7 +2925,7 @@ class LineaMainScreen(Screen):
                         if cobj and cobj.get("type") == self.start_mode:
                             start_row = ri
                             break
-                elif tot_live > 3000:
+                elif tot_live > 3000 or n_lazy_live > 40:
                     first_live_ri = None
                     de_live_ri = None
                     for ri, rr in enumerate(rows_now):
@@ -3039,6 +3040,42 @@ class LineaMainScreen(Screen):
         default_keep = 0
         sm = speicher.get_settings().get("vod_sort", "added")
         if kind == "all":
+            lazy_live = [c for c in self.visible_cats if c["type"] == "live" and c.get("lazy") and not c.get("loaded")]
+            if lazy_live:
+                self["col2_title"].setText("%s \u00b7 Lade Sender \u2026" % i18n.T("all_channels"))
+                self.channels = []
+                self["ch_list"].set_items([])
+                srv_ref = self.srv
+                cats_ref = list(self.visible_cats)
+
+                def _w_live():
+                    shards = iptv_api.load_all_live(srv_ref, cats=cats_ref)
+                    items_l = []
+                    tot_l = 0
+                    for sh in shards:
+                        tot_l += len(sh)
+                        if len(items_l) < 4000:
+                            items_l.extend(sh[:4000 - len(items_l)])
+
+                    def _d_live():
+                        if my_cseq != getattr(self, "_cat_fetch_seq", 0):
+                            return
+                        EPG_STORE.index_channels(cats_ref)
+                        if tot_l > len(items_l):
+                            self["col2_title"].setText("%s (%d / %d \u00b7 GELB=Suche)" % (i18n.T("all_channels"), len(items_l), tot_l))
+                        else:
+                            self["col2_title"].setText("%s (%d)" % (i18n.T("all_channels"), len(items_l)))
+                        self.channels = items_l
+                        self._refresh_channel_rows(keep_index_override=0)
+                        self._schedule_detail()
+                        self._rebuild_cat_column()
+
+                    run_ui(_d_live)
+
+                t_l = threading.Thread(target=_w_live)
+                t_l.daemon = True
+                t_l.start()
+                return
             items = []
             tot_all = 0
             for c in self.visible_cats:
@@ -3117,6 +3154,8 @@ class LineaMainScreen(Screen):
                         if my_cseq != getattr(self, "_cat_fetch_seq", 0):
                             return
                         entry["label"] = "%s (%d)" % (cat["name"], len(vis))
+                        if cat.get("type") == "live":
+                            EPG_STORE.index_channels(self.visible_cats)
                         self["cat_list"].redraw_index(cat_idx)
                         if cat.get("type") in ("vod", "series"):
                             self._cur_view_is_vod_series = True
@@ -3589,6 +3628,8 @@ class LineaMainScreen(Screen):
                 continue
             kind = entry.get("kind")
             if kind == "all":
+                if any(c["type"] == "live" and c.get("lazy") and not c.get("loaded") for c in self.visible_cats):
+                    continue
                 tot_l = sum(len(c["items"]) for c in self.visible_cats if c["type"] == "live")
                 if tot_l > 5000:
                     continue

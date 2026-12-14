@@ -674,48 +674,25 @@ def _load_xtream(srv):
     del _SHARD_LRU[:]
     out_cats = []
 
-    # 1. Live-TV direkt in zlib-komprimierte RAM-Byte-Blöcke streamen (~1 MB RAM für 40.000 Sender, 0 Flash-Writes!)
+    # 1. Live-TV: nur die Kategorien holen (Lazy-On-Demand wie VOD/Serien)
+    #    Start in ~0,2 s statt 4,2 s - Sender kommen beim Oeffnen der Kategorie nach.
     live_pfx = "%s/live/%s/%s/" % (base, u, p)
     try:
         l_cats = fetch_json(api + "&action=get_live_categories", timeout=20) or []
-        cmap = {}
-        live_metas = []
         for c in l_cats:
             cid = str(c.get("category_id", ""))
-            meta = {"id": "live_" + cid, "name": c.get("category_name", "Live"), "buf": bytearray(), "count": 0}
-            cmap[cid] = meta
-            live_metas.append(meta)
-        other_meta = None
-        for s in _iter_json_array_url(api + "&action=get_live_streams", timeout=40):
-            cid = str(s.get("category_id", ""))
-            sid = str(s.get("stream_id", ""))
-            if not sid:
+            if not cid:
                 continue
-            target_m = cmap.get(cid)
-            if target_m is None:
-                if other_meta is None:
-                    other_meta = {"id": "live_other", "name": "Live", "buf": bytearray(), "count": 0}
-                    live_metas.append(other_meta)
-                target_m = other_meta
-            row_u = "%s\t\t%s\t%s\t%s\n" % (
-                _clean_tsv_field(s.get("name") or "Channel"),
-                _clean_tsv_field(s.get("stream_icon") or ""),
-                _clean_tsv_field(s.get("epg_channel_id") or ""),
-                sid,
-            )
-            target_m["buf"].extend(row_u.encode("utf-8", "replace"))
-            target_m["count"] += 1
-        for m in live_metas:
-            if m["count"] > 0:
-                raw_b = bytes(m["buf"])
-                m["buf"] = None
-                out_cats.append({
-                    "id": m["id"],
-                    "name": m["name"],
-                    "type": "live",
-                    "sharded": True,
-                    "items": RamShardList(raw_b, m["count"], m["name"], "live", live_prefix=live_pfx),
-                })
+            out_cats.append({
+                "id": "live_" + cid,
+                "raw_cid": cid,
+                "name": c.get("category_name", "Live"),
+                "type": "live",
+                "lazy": True,
+                "loaded": False,
+                "live_prefix": live_pfx,
+                "items": [],
+            })
     except Exception:
         pass
 
@@ -765,6 +742,66 @@ def _load_xtream(srv):
     return out_cats, epg_urls
 
 
+def load_all_live(srv, cats=None):
+    """Holt fuer 'Alle Sender' die komplette Live-Liste in einem Rutsch und verteilt sie
+    zlib-komprimiert auf die Kategorien (~1 MB RAM fuer 40.000 Sender, kein Flash-Write)."""
+    if not srv or (srv.get("m3u_url") or "").strip():
+        out = []
+        for c in (cats or []):
+            if c.get("type") == "live":
+                out.append(c.get("items") or [])
+        return out
+    base, u, p, api = _xtream_creds(srv)
+    live_pfx = "%s/live/%s/%s/" % (base, u, p)
+    cmap = {}
+    metas = []
+    for c in (cats or []):
+        if c.get("type") != "live":
+            continue
+        cid = str(c.get("raw_cid") or "")
+        if not cid:
+            continue
+        meta = {"id": c.get("id"), "name": c.get("name") or "Live", "cat": c, "buf": bytearray(), "count": 0}
+        cmap[cid] = meta
+        metas.append(meta)
+    other = None
+    try:
+        for s in _iter_json_array_url(api + "&action=get_live_streams", timeout=60):
+            cid = str(s.get("category_id", ""))
+            sid = str(s.get("stream_id", ""))
+            if not sid:
+                continue
+            tm = cmap.get(cid)
+            if tm is None:
+                if other is None:
+                    other = {"id": "live_other", "name": "Live", "cat": None, "buf": bytearray(), "count": 0}
+                    metas.append(other)
+                tm = other
+            row_u = "%s\t\t%s\t%s\t%s\n" % (
+                _clean_tsv_field(s.get("name") or "Channel"),
+                _clean_tsv_field(s.get("stream_icon") or ""),
+                _clean_tsv_field(s.get("epg_channel_id") or ""),
+                sid,
+            )
+            tm["buf"].extend(row_u.encode("utf-8", "replace"))
+            tm["count"] += 1
+    except Exception:
+        pass
+    out = []
+    for m in metas:
+        if m["count"] <= 0:
+            continue
+        raw_b = bytes(m["buf"])
+        m["buf"] = None
+        shard = RamShardList(raw_b, m["count"], m["name"], "live", live_prefix=live_pfx)
+        if m["cat"] is not None:
+            m["cat"]["items"] = shard
+            m["cat"]["lazy"] = False
+            m["cat"]["loaded"] = True
+        out.append(shard)
+    return out
+
+
 def ensure_category_loaded(srv, cat):
     """Lädt die Filme oder Serien einer einzelnen Xtream-Kategorie blitzschnell bei Auswahl nach (ca. 0.15 Sek.)."""
     if not cat or not cat.get("lazy") or cat.get("loaded"):
@@ -775,10 +812,32 @@ def ensure_category_loaded(srv, cat):
     base, u, p, api = _xtream_creds(srv)
     raw_cid = quote_plus(i18n.u8(cat.get("raw_cid") or ""))
     ctype = cat.get("type")
-    cname = cat.get("name") or ("Filme" if ctype == "vod" else "Serien")
+    cname = cat.get("name") or ("Filme" if ctype == "vod" else ("Live" if ctype == "live" else "Serien"))
     items = []
+    live_pfx = cat.get("live_prefix") or ("%s/live/%s/%s/" % (base, u, p))
     try:
-        if ctype == "vod":
+        if ctype == "live":
+            act_url = "%s&action=get_live_streams&category_id=%s" % (api, raw_cid)
+            for idx, s in enumerate(_iter_json_array_url(act_url, timeout=40)):
+                sid = str(s.get("stream_id", ""))
+                if not sid:
+                    continue
+                it = {
+                    "name": s.get("name") or "Channel",
+                    "type": "live",
+                    "url": "%s%s.ts" % (live_pfx, sid),
+                    "cat_name": cname,
+                    "orig_idx": idx,
+                    "stream_id": sid,
+                }
+                lg = s.get("stream_icon") or ""
+                if lg:
+                    it["logo"] = lg
+                eid = s.get("epg_channel_id") or ""
+                if eid:
+                    it["epg_id"] = eid
+                items.append(it)
+        elif ctype == "vod":
             act_url = "%s&action=get_vod_streams&category_id=%s" % (api, raw_cid)
             for idx, s in enumerate(_iter_json_array_url(act_url, timeout=25)):
                 it = _make_vod_item(s, base, u, p, cname, idx)

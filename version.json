@@ -1,5 +1,5 @@
 {
-  "version": "4.1",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_4.1_all.deb",
-  "changelog": "• Abo-Liste („Meine Abonnements“) zeigt jetzt das neueste Video oben, gemischt nach Erscheinungsdatum statt nach Kanal\n• Pro abonniertem Kanal wird der RSS-Feed abgefragt (exaktes Upload-Datum), alle Einträge werden gemischt und sortiert – für jedes angemeldete Konto\n• Datum steht in jeder Listenzeile („· vor 9 Tagen“)\n• Datum wird überall im Text erkannt (Kanalname klebt bei YouTube direkt davor)\n• Verlauf „Zuletzt gesehen“ auf 15 begrenzt, auch beim Lesen alter Einträge, plus Menüpunkt zum Leeren\n• GELB in der Videoliste = Sortierung (Neueste / Älteste / A-Z)\n• Leere Abo-Liste behoben (Fehler in der Konto-Abfrage)"
+  "version": "4.2",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_4.2_all.deb",
+  "changelog": "• IPTV startet jetzt in 0,6 s statt 4,2 s – beim Start werden nur noch die Kategorien geholt (Lazy-On-Demand wie bei XStreamity)\n• Live-Sender kommen beim Öffnen der Kategorie nach (0,3 s für eine Kategorie)\n• „Alle Sender“ lädt im Hintergrund und verteilt die 39.766 Sender zlib-komprimiert auf die Kategorien (~1 MB RAM)\n• RAM nach dem Start 16,7 MB statt 32 MB, nach „Alle Sender“ 34,8 MB statt 65,6 MB\n• Kein Flash-Write, Kategorien-Puffer bleibt auf 20 begrenzt (LRU)\n• Crash beim Umschalten der Sortierung behoben (Gelbe Taste, „Sortierung: …“)\n"
 }
