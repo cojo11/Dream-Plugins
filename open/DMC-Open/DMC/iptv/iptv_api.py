@@ -2,6 +2,7 @@
 from __future__ import unicode_literals
 import base64
 import calendar
+import gc
 import gzip
 import hashlib
 import io
@@ -11,6 +12,7 @@ import re
 import ssl
 import threading
 import time
+import zlib
 
 try:
     from urllib2 import Request, urlopen
@@ -257,6 +259,369 @@ def parse_m3u(text):
 
 
 # ---------------------------------------------------------------- Xtream API
+# ------------------------------------------------- Lazy-On-Demand (Live/VOD)
+_LAZY_LOADED_ORDER = []  # begrenzt gleichzeitig im RAM gehaltene Kategorien
+_MAX_LAZY_CATS_IN_RAM = 20
+_MAX_SHARDS_IN_RAM = 6
+_SHARD_LRU = []
+
+
+def _clean_tsv_field(val):
+    if not val:
+        return ""
+    s = i18n.to_unicode(val)
+    if "\t" in s or "\n" in s or "\r" in s:
+        s = s.replace("\t", " ").replace("\r", " ").replace("\n", " ")
+    return s.strip()
+
+
+class RamShardList(object):
+    """Haelt eine komplette Kategorie zlib-komprimiert als einen Byte-Block im RAM."""
+
+    def __init__(self, raw_bytes, count, cat_name, item_type, live_prefix=""):
+        self._zdata = zlib.compress(raw_bytes, 1) if raw_bytes else b""
+        self._count = int(count)
+        self._cat_name = cat_name
+        self._type = item_type
+        self._live_prefix = live_prefix
+
+    def __len__(self):
+        return self._count
+
+    def __nonzero__(self):
+        return self._count > 0
+
+    def __bool__(self):
+        return self._count > 0
+
+    def _raw_text(self):
+        if not self._zdata:
+            return ""
+        return zlib.decompress(self._zdata).decode("utf-8", "replace")
+
+    def _row_to_dict(self, ln, orig_i):
+        parts = ln.split("\t")
+        nm = parts[0] if len(parts) > 0 else "Channel"
+        u_or_sid = parts[1] if len(parts) > 1 else ""
+        lg = parts[2] if len(parts) > 2 else ""
+        eid = parts[3] if len(parts) > 3 else ""
+        sid = parts[4] if len(parts) > 4 else ""
+        itype = self._type
+        if self._live_prefix and not u_or_sid.startswith(("http://", "https://")):
+            u_val = "%s%s.ts" % (self._live_prefix, sid or u_or_sid)
+        else:
+            u_val = u_or_sid
+        it = {"name": nm, "type": itype, "url": u_val,
+              "cat_name": self._cat_name, "orig_idx": orig_i}
+        if lg:
+            it["logo"] = lg
+        if eid:
+            it["epg_id"] = eid
+        if sid:
+            if itype == "vod":
+                it["movie_id"] = sid
+                it["num_id"] = int(sid) if sid.isdigit() else 0
+            elif itype == "series":
+                it["series_id"] = sid
+                it["num_id"] = int(sid) if sid.isdigit() else 0
+            else:
+                it["stream_id"] = sid
+        return it
+
+    def _load(self):
+        for idx, (inst, lst) in enumerate(_SHARD_LRU):
+            if inst is self:
+                if idx != len(_SHARD_LRU) - 1:
+                    _SHARD_LRU.append(_SHARD_LRU.pop(idx))
+                return lst
+        items = []
+        if self._count > 0 and self._zdata:
+            try:
+                for orig_i, ln in enumerate(self._raw_text().splitlines()):
+                    if ln:
+                        items.append(self._row_to_dict(ln, orig_i))
+            except Exception:
+                pass
+        _SHARD_LRU.append((self, items))
+        while len(_SHARD_LRU) > _MAX_SHARDS_IN_RAM:
+            _SHARD_LRU.pop(0)
+        return items
+
+    def __iter__(self):
+        return iter(self._load())
+
+    def __getitem__(self, idx):
+        return self._load()[idx]
+
+
+def _xtream_creds(srv):
+    base = normalize_base(srv.get("server", ""))
+    u = quote_plus(i18n.u8(srv.get("username", "")))
+    p = quote_plus(i18n.u8(srv.get("password", "")))
+    api = "%s/player_api.php?username=%s&password=%s" % (base, u, p)
+    return base, u, p, api
+
+
+def _open_decompressed_text_chunks(url, timeout=35, chunk_size=131072):
+    """Liest eine URL haeppchenweise und entpackt gzip unterwegs (kein Vollpuffer)."""
+    raw_url = i18n.u8(url).strip()
+    req = Request(raw_url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
+    ctx = _ssl_ctx()
+    resp = urlopen(req, timeout=timeout, context=ctx) if ctx else urlopen(req, timeout=timeout)
+    try:
+        enc = (resp.headers.get("Content-Encoding") or "").lower()
+        decomp = None
+        if enc == "gzip":
+            decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        utf8_dec = None
+        try:
+            import codecs
+            utf8_dec = codecs.getincrementaldecoder("utf-8")("replace")
+        except Exception:
+            utf8_dec = None
+        while True:
+            raw_chunk = resp.read(chunk_size)
+            if not raw_chunk:
+                break
+            b_part = decomp.decompress(raw_chunk) if decomp is not None else raw_chunk
+            if not b_part:
+                continue
+            if utf8_dec is not None:
+                txt = utf8_dec.decode(b_part, False)
+            else:
+                txt = b_part.decode("utf-8", "replace")
+            if txt:
+                yield txt
+        tail_b = decomp.flush() if decomp is not None else b""
+        if tail_b and utf8_dec is not None:
+            tail_t = utf8_dec.decode(tail_b, True)
+        elif tail_b:
+            tail_t = tail_b.decode("utf-8", "replace")
+        else:
+            tail_t = ""
+        if tail_t:
+            yield tail_t
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+_XTREAM_BOUNDARY_RE = re.compile(
+    r'\{"(?:num|name|stream_id|series_id|category_id|epg_channel_id)"\s*:')
+
+
+def _decode_objects_fallback(text):
+    decoder = json.JSONDecoder()
+    ws_re = re.compile(r"[\s,]+")
+    pos = 0
+    n = len(text)
+    while pos < n:
+        m = ws_re.match(text, pos)
+        if m:
+            pos = m.end()
+            if pos >= n:
+                break
+        if text[pos] == "]":
+            break
+        try:
+            obj, pos = decoder.raw_decode(text, pos)
+            if isinstance(obj, dict):
+                yield obj
+        except ValueError:
+            nxt = text.find('},{"', pos + 1)
+            if nxt < 0:
+                break
+            pos = nxt + 2
+
+
+def _iter_json_array_url(url, timeout=35):
+    """Stream-Parser fuer riesige Xtream-JSON-Arrays: liefert Objekt fuer Objekt,
+    ohne die ganze Liste im RAM zu halten. Puffer bleibt bei ~1 Chunk."""
+    buf = ""
+    started = False
+    for chunk in _open_decompressed_text_chunks(url, timeout=timeout):
+        if not chunk:
+            continue
+        buf += chunk
+        if not started:
+            buf = buf.lstrip()
+            if not buf:
+                continue
+            if buf[0] != "[":
+                return
+            started = True
+            buf = buf[1:]
+        while True:
+            cut = buf.find('},{"')
+            if cut < 0:
+                break
+            teil = buf[:cut + 1]
+            buf = buf[cut + 2:]
+            for obj in _decode_objects_fallback(teil):
+                yield obj
+    if not started:
+        return
+    tail = buf.strip()
+    if tail.startswith("]"):
+        tail = tail[1:].strip()
+    if tail.endswith("]"):
+        tail = tail[:-1].rstrip()
+    if tail.endswith(","):
+        tail = tail[:-1].rstrip()
+    if tail and not tail.endswith("}"):
+        tail += "}"
+    if tail:
+        for obj in _decode_objects_fallback(tail):
+            yield obj
+
+
+def load_all_live(srv, cats=None):
+    """Holt fuer 'Alle Sender' die komplette Live-Liste in einem Rutsch und verteilt sie
+    zlib-komprimiert auf die Kategorien (~1 MB RAM fuer 40.000 Sender, kein Flash-Write)."""
+    if not srv or (srv.get("m3u_url") or "").strip():
+        out = []
+        for c in (cats or []):
+            if c.get("type") == "live":
+                out.append(c.get("items") or [])
+        return out
+    base, u, p, api = _xtream_creds(srv)
+    live_pfx = "%s/live/%s/%s/" % (base, u, p)
+    cmap = {}
+    metas = []
+    for c in (cats or []):
+        if c.get("type") != "live":
+            continue
+        cid = str(c.get("raw_cid") or "")
+        if not cid:
+            continue
+        meta = {"id": c.get("id"), "name": c.get("name") or "Live",
+                "cat": c, "buf": bytearray(), "count": 0}
+        cmap[cid] = meta
+        metas.append(meta)
+    other = None
+    try:
+        for s in _iter_json_array_url(api + "&action=get_live_streams", timeout=60):
+            cid = str(s.get("category_id", ""))
+            sid = str(s.get("stream_id", ""))
+            if not sid:
+                continue
+            tm = cmap.get(cid)
+            if tm is None:
+                if other is None:
+                    other = {"id": "live_other", "name": "Live", "cat": None,
+                             "buf": bytearray(), "count": 0}
+                    metas.append(other)
+                tm = other
+            row_u = "%s\t\t%s\t%s\t%s\n" % (
+                _clean_tsv_field(s.get("name") or "Channel"),
+                _clean_tsv_field(s.get("stream_icon") or ""),
+                _clean_tsv_field(s.get("epg_channel_id") or ""),
+                sid,
+            )
+            tm["buf"].extend(row_u.encode("utf-8", "replace"))
+            tm["count"] += 1
+    except Exception:
+        pass
+    out = []
+    for m in metas:
+        if m["count"] <= 0:
+            continue
+        raw_b = bytes(m["buf"])
+        m["buf"] = None
+        shard = RamShardList(raw_b, m["count"], m["name"], "live", live_prefix=live_pfx)
+        if m["cat"] is not None:
+            m["cat"]["items"] = shard
+            m["cat"]["lazy"] = False
+            m["cat"]["loaded"] = True
+        out.append(shard)
+    gc.collect()
+    return out
+
+
+def ensure_category_loaded(srv, cat):
+    """Laedt die Sender/Filme/Serien einer einzelnen Xtream-Kategorie bei Auswahl nach."""
+    if not cat or not cat.get("lazy") or cat.get("loaded"):
+        return cat.get("items") or []
+    if not srv or (srv.get("m3u_url") or "").strip():
+        cat["loaded"] = True
+        return cat.get("items") or []
+    base, u, p, api = _xtream_creds(srv)
+    raw_cid = quote_plus(i18n.u8(cat.get("raw_cid") or ""))
+    ctype = cat.get("type")
+    cname = cat.get("name") or ("Filme" if ctype == "vod" else ("Live" if ctype == "live" else "Serien"))
+    items = []
+    live_pfx = cat.get("live_prefix") or ("%s/live/%s/%s/" % (base, u, p))
+    try:
+        if ctype == "live":
+            act_url = "%s&action=get_live_streams&category_id=%s" % (api, raw_cid)
+            for idx, s in enumerate(_iter_json_array_url(act_url, timeout=40)):
+                sid = str(s.get("stream_id", ""))
+                if not sid:
+                    continue
+                it = {"name": s.get("name") or "Channel", "type": "live",
+                      "url": "%s%s.ts" % (live_pfx, sid), "cat_name": cname,
+                      "orig_idx": idx, "stream_id": sid}
+                lg = s.get("stream_icon") or ""
+                if lg:
+                    it["logo"] = lg
+                eid = s.get("epg_channel_id") or ""
+                if eid:
+                    it["epg_id"] = eid
+                items.append(it)
+        elif ctype == "vod":
+            act_url = "%s&action=get_vod_streams&category_id=%s" % (api, raw_cid)
+            for idx, s in enumerate(_iter_json_array_url(act_url, timeout=25)):
+                sid = str(s.get("stream_id", ""))
+                if not sid:
+                    continue
+                ext = (s.get("container_extension") or "mp4").strip().lstrip(".")
+                it = {"name": s.get("name") or "Film", "type": "vod",
+                      "url": "%s/movie/%s/%s/%s.%s" % (base, u, p, sid, ext),
+                      "cat_name": cname, "movie_id": sid, "series_id": "",
+                      "stream_id": sid, "epg_id": "",
+                      "num_id": int(sid) if sid.isdigit() else 0, "orig_idx": idx}
+                lg = s.get("stream_icon") or ""
+                if lg:
+                    it["logo"] = lg
+                ts = _parse_ts(s.get("added") or s.get("last_modified"))
+                if ts:
+                    it["added_ts"] = ts
+                items.append(it)
+        elif ctype == "series":
+            act_url = "%s&action=get_series&category_id=%s" % (api, raw_cid)
+            for idx, s in enumerate(_iter_json_array_url(act_url, timeout=25)):
+                ser_id = str(s.get("series_id", ""))
+                if not ser_id:
+                    continue
+                it = {"name": s.get("name") or "Serie", "type": "series", "url": "",
+                      "cat_name": cname, "series_id": ser_id,
+                      "num_id": int(ser_id) if ser_id.isdigit() else 0, "orig_idx": idx}
+                lg = s.get("cover") or ""
+                if lg:
+                    it["logo"] = lg
+                plot = (s.get("plot") or "").strip()
+                if plot:
+                    it["plot"] = plot[:1800]
+                ts = _parse_ts(s.get("last_modified") or s.get("added"))
+                if ts:
+                    it["added_ts"] = ts
+                items.append(it)
+    except Exception:
+        pass
+    cat["items"] = items
+    cat["loaded"] = True
+    if cat not in _LAZY_LOADED_ORDER:
+        _LAZY_LOADED_ORDER.append(cat)
+    while len(_LAZY_LOADED_ORDER) > _MAX_LAZY_CATS_IN_RAM:
+        old_cat = _LAZY_LOADED_ORDER.pop(0)
+        if old_cat is not cat and old_cat.get("lazy"):
+            old_cat["items"] = []
+            old_cat["loaded"] = False
+    return items
+
+
 def _load_xtream(srv):
     base = normalize_base(srv.get("server", ""))
     u = quote_plus(i18n.u8(srv.get("username", "")))
@@ -271,114 +636,67 @@ def _load_xtream(srv):
 
     out_cats = []
 
-    # 1. Live
+    # 1. Live-TV: nur die Kategorien holen (Lazy-On-Demand)
+    #    Start in ~0,2 s statt 4,2 s - Sender kommen beim Oeffnen der Kategorie nach.
+    live_pfx = "%s/live/%s/%s/" % (base, u, p)
     try:
         l_cats = fetch_json(api + "&action=get_live_categories", timeout=20) or []
-        l_streams = fetch_json(api + "&action=get_live_streams", timeout=35) or []
-        cmap = {}
         for c in l_cats:
             cid = str(c.get("category_id", ""))
-            cat_obj = {"id": "live_" + cid, "name": c.get("category_name", "Live"), "type": "live", "items": []}
-            cmap[cid] = cat_obj
-            out_cats.append(cat_obj)
-        other_live = None
-        for s in l_streams:
-            cid = str(s.get("category_id", ""))
-            sid = str(s.get("stream_id", ""))
-            if not sid:
+            if not cid:
                 continue
-            item = {
-                "name": s.get("name", "Channel"),
+            out_cats.append({
+                "id": "live_" + cid,
+                "raw_cid": cid,
+                "name": c.get("category_name", "Live"),
                 "type": "live",
-                "url": "%s/live/%s/%s/%s.ts" % (base, u, p, sid),
-                "logo": s.get("stream_icon") or "",
-                "epg_id": s.get("epg_channel_id") or "",
-                "cat_name": (cmap.get(cid) or {}).get("name", "Live"),
-                "stream_id": sid,
-                "movie_id": "",
-                "series_id": "",
-                "plot": "",
-            }
-            if cid in cmap:
-                cmap[cid]["items"].append(item)
-            else:
-                if other_live is None:
-                    other_live = {"id": "live_other", "name": "Live", "type": "live", "items": []}
-                    out_cats.append(other_live)
-                other_live["items"].append(item)
+                "lazy": True,
+                "loaded": False,
+                "live_prefix": live_pfx,
+                "items": [],
+            })
     except Exception:
         pass
 
-    # 2. VOD (Filme)
+    # 2. VOD-Kategorien (Lazy-On-Demand: kein get_vod_streams beim Start)
     try:
         v_cats = fetch_json(api + "&action=get_vod_categories", timeout=20) or []
-        v_streams = fetch_json(api + "&action=get_vod_streams", timeout=35) or []
-        cmap = {}
         for c in v_cats:
             cid = str(c.get("category_id", ""))
-            cat_obj = {"id": "vod_" + cid, "name": c.get("category_name", "Filme"), "type": "vod", "items": []}
-            cmap[cid] = cat_obj
-            out_cats.append(cat_obj)
-        for v_idx, s in enumerate(v_streams):
-            cid = str(s.get("category_id", ""))
-            sid = str(s.get("stream_id", ""))
-            if not sid:
+            if not cid:
                 continue
-            ext = (s.get("container_extension") or "mp4").strip().lstrip(".")
-            if cid in cmap:
-                cmap[cid]["items"].append({
-                    "name": s.get("name", "Film"),
-                    "type": "vod",
-                    "url": "%s/movie/%s/%s/%s.%s" % (base, u, p, sid, ext),
-                    "logo": s.get("stream_icon") or "",
-                    "epg_id": "",
-                    "cat_name": cmap[cid]["name"],
-                    "stream_id": sid,
-                    "movie_id": sid,
-                    "series_id": "",
-                    "plot": "",
-                    "added_ts": _parse_ts(s.get("added") or s.get("last_modified")),
-                    "num_id": int(sid) if sid.isdigit() else 0,
-                    "orig_idx": v_idx,
-                })
+            out_cats.append({
+                "id": "vod_" + cid,
+                "raw_cid": cid,
+                "name": c.get("category_name", "Filme"),
+                "type": "vod",
+                "lazy": True,
+                "loaded": False,
+                "items": [],
+            })
     except Exception:
         pass
 
-    # 3. Serien
+    # 3. Serien-Kategorien (Lazy-On-Demand: kein get_series beim Start)
     try:
         s_cats = fetch_json(api + "&action=get_series_categories", timeout=20) or []
-        s_list = fetch_json(api + "&action=get_series", timeout=35) or []
-        cmap = {}
         for c in s_cats:
             cid = str(c.get("category_id", ""))
-            cat_obj = {"id": "series_" + cid, "name": c.get("category_name", "Serien"), "type": "series", "items": []}
-            cmap[cid] = cat_obj
-            out_cats.append(cat_obj)
-        for s_idx, s in enumerate(s_list):
-            cid = str(s.get("category_id", ""))
-            ser_id = str(s.get("series_id", ""))
-            if not ser_id:
+            if not cid:
                 continue
-            if cid in cmap:
-                cmap[cid]["items"].append({
-                    "name": s.get("name", "Serie"),
-                    "type": "series",
-                    "url": "",
-                    "logo": s.get("cover") or "",
-                    "epg_id": "",
-                    "cat_name": cmap[cid]["name"],
-                    "stream_id": "",
-                    "movie_id": "",
-                    "series_id": ser_id,
-                    "plot": s.get("plot") or "",
-                    "added_ts": _parse_ts(s.get("last_modified") or s.get("added") or s.get("releaseDate")),
-                    "num_id": int(ser_id) if ser_id.isdigit() else 0,
-                    "orig_idx": s_idx,
-                })
+            out_cats.append({
+                "id": "series_" + cid,
+                "raw_cid": cid,
+                "name": c.get("category_name", "Serien"),
+                "type": "series",
+                "lazy": True,
+                "loaded": False,
+                "items": [],
+            })
     except Exception:
         pass
 
-    out_cats = [c for c in out_cats if c["items"]]
+    out_cats = [c for c in out_cats if c.get("items") or c.get("lazy")]
     epg_urls = [
         GITHUB_EPG_BASE + "epg_de.tsv.gz",
     ]
