@@ -384,9 +384,13 @@ def is_fav(srv, ch):
     return False
 
 
+FAV_MAX = 20
+
+
 def favorites(srv):
     v = _load_verlauf()
-    return list(v.get("fav", {}).get(server_id(srv), []))
+    # Deckel auch beim Lesen (alte Eintraege aus frueheren Versionen)
+    return list(v.get("fav", {}).get(server_id(srv), []))[:FAV_MAX]
 
 
 def toggle_fav(srv, ch):
@@ -400,6 +404,7 @@ def toggle_fav(srv, ch):
             _save_verlauf(v)
             return False
     favs.insert(0, dict(ch))
+    del favs[FAV_MAX:]
     _save_verlauf(v)
     return True
 

@@ -3006,6 +3006,31 @@ class LineaMainScreen(Screen):
             self["col2_title"].setText(i18n.T("recent"))
         else:
             cat = entry["cat"]
+            if cat.get("lazy") and not cat.get("loaded"):
+                # Netzabruf im Hintergrund, damit die Oberflaeche nicht haengt
+                self["col2_title"].setText("%s \u00b7 Lade \u2026" % i18n.u8(cat["name"]))
+                self.channels = []
+                self["ch_list"].set_items([])
+                srv_c = self.srv
+                row_c = cat_idx
+
+                def _w_cat():
+                    try:
+                        iptv_api.ensure_category_loaded(srv_c, cat)
+                    except Exception:
+                        cat["loaded"] = True
+
+                    def _d_cat():
+                        if getattr(self, "active_cat_row", -1) != row_c:
+                            return
+                        self._apply_cat(row_c)
+
+                    run_ui(_d_cat)
+
+                t_c = threading.Thread(target=_w_cat)
+                t_c.daemon = True
+                t_c.start()
+                return
             raw_items = list(iptv_api.ensure_category_loaded(self.srv, cat))
             if cat.get("type") in ("vod", "series"):
                 self._cur_view_is_vod_series = True

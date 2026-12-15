@@ -1,5 +1,11 @@
 # Changelog – DMC (DreamMultiMediaCenter)
 
+## 4.2 (OpenATV) – Lazy-IPTV
+- Live, Filme und Serien laden nur noch Kategorien beim Start (0,7 s, 26 MB RSS statt 79 s / 637 MB).
+- Kategorie-Inhalt wird im Hintergrund-Thread geholt, UI haengt nicht mehr.
+- Fix: ungeladene Kategorien blieben in der Linksspalte erhalten (vorher leere Ansicht).
+- Favoriten-Deckel 20 (IPTV, YouTube).
+
 ## 4.2 (OpenATV) – 2026-12-15
 
 ### Neu gebaut auf der 4.0-IPK

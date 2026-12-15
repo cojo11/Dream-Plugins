@@ -106,9 +106,12 @@ def item_key(it):
     return "yt:%s" % to_unicode(it.get("videoId") or it.get("id") or "")
 
 
+FAV_MAX = 20
+
+
 def favorites():
     with _LOCK:
-        return list(_load_state().get("favs") or [])
+        return list(_load_state().get("favs") or [])[:FAV_MAX]
 
 
 def is_fav(it):
@@ -142,7 +145,7 @@ def toggle_fav(it):
             "is_live": bool(it.get("is_live")),
         }
         favs.insert(0, slim)
-        st["favs"] = favs[:150]
+        st["favs"] = favs[:FAV_MAX]
         _save_state(st)
         return True
 
