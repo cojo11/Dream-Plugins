@@ -1,5 +1,11 @@
 # Changelog – DMC (DreamMultiMediaCenter)
 
+## 4.3 – YouTube-Abos seitenweise
+- Blättern in ältere Beiträge: „» Nächste Seite laden“ am Listenende öffnet eine eigene Seite (Seite 2, 3, 4 …), Zurück = vorherige Seite.
+- Pro Kanal bis zu 15 Videos (vorher 3), 30 pro Seite, insgesamt höchstens 400.
+- Gilt für Konto-Abos und lokale Kanal-Abos, DreamOS (.deb) und OpenATV (.ipk).
+- Der Knopf bleibt beim Sortieren immer ganz unten.
+
 ## 4.2 (OpenATV) – Lazy-IPTV
 - Live, Filme und Serien laden nur noch Kategorien beim Start (0,7 s, 26 MB RSS statt 79 s / 637 MB).
 - Kategorie-Inhalt wird im Hintergrund-Thread geholt, UI haengt nicht mehr.

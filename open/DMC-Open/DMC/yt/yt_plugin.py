@@ -1425,6 +1425,7 @@ class DMCYTMainScreen(Screen):
         pnum = int(cont_item.get("cont_page") or 2)
         prev_hdr = self["col2_title"].getText()
         base_hdr = re.sub(r"\s*\(\d+\)\s*$", "", yt_store.to_unicode(prev_hdr)).strip()
+        base_hdr = re.sub(r"\s*\S\s*(Lade )?Seite \d+.*$", "", base_hdr).strip()
         self["col2_title"].setText(yt_store.u8("%s · Lade Seite %d …" % (base_hdr, pnum)))
         my_seq = self._load_seq
         existing_ids = set(x.get("videoId") for x in (self.entries or []) if x.get("videoId"))
@@ -1445,11 +1446,11 @@ class DMCYTMainScreen(Screen):
                     msg = ("Fehler beim Nachladen: %s" % yt_store.u8(err)) if err else "Keine weiteren Videos auf diesem Kanal / in dieser Liste."
                     self.session.open(MessageBox, msg, MessageBox.TYPE_INFO, timeout=2)
                     return
-                kept = [x for x in self.entries if x is not cont_item and x.get("is_action") != "load_more"]
-                first_new_idx = len(kept)
-                self.entries = kept + more
-                self["col2_title"].setText(yt_store.u8("%s (%d)" % (base_hdr, self._real_entry_count(self.entries))))
-                self._refresh_rows(keep_idx=min(first_new_idx, len(self.entries) - 1))
+                # Neue Seite statt Anhaengen: alte Seite auf den Stapel, Zurueck = vorherige Seite
+                self.nav_stack.append((prev_hdr, self.entries, self["video_list"].getSelectedIndex()))
+                self.entries = [{"name": "... Zurück (Seite %d)" % (pnum - 1), "is_back": True}] + list(more)
+                self["col2_title"].setText(yt_store.u8("%s · Seite %d (%d)" % (base_hdr, pnum, self._real_entry_count(self.entries))))
+                self._refresh_rows(keep_idx=1 if len(self.entries) > 1 else 0)
                 self._schedule_detail()
 
             run_ui(done)

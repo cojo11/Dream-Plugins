@@ -160,7 +160,8 @@ def sort_rows(rows, mode="new"):
     """Sortiert Video-Eintraege nach Modus, Aktionen und Zurueck bleiben oben."""
     if not rows:
         return rows
-    kopf = [r for r in rows if r.get("is_action") or r.get("is_back")]
+    fuss = [r for r in rows if r.get("is_action") == "load_more"]
+    kopf = [r for r in rows if (r.get("is_action") or r.get("is_back")) and r.get("is_action") != "load_more"]
     vids = [r for r in rows if not (r.get("is_action") or r.get("is_back"))]
     if mode == "az":
         vids.sort(key=lambda x: yt_store.to_unicode(x.get("name") or "").lower())
@@ -168,7 +169,7 @@ def sort_rows(rows, mode="new"):
         vids.sort(key=_age_secs, reverse=True)
     else:
         vids.sort(key=_age_secs)
-    return kopf + vids
+    return kopf + vids + fuss
 
 
 def _fill_missing_pub(rows):
@@ -670,6 +671,12 @@ def load_continuation(cont_item, existing_ids=None):
         return []
     tok = cont_item["cont_token"]
     ep = cont_item.get("cont_ep") or "browse"
+    if ep == "local":
+        rows = cont_item.get("cont_rows") or []
+        pg = int(cont_item.get("cont_page") or 2)
+        skip = set(existing_ids or ())
+        out = [r for r in _subs_page(rows, cont_item.get("cont_label") or "Abos", pg)]
+        return [r for r in out if r.get("is_action") or r.get("videoId") not in skip]
     use_auth = bool(cont_item.get("cont_auth")) and yt_store.has_account()
     ctx, ua = _auth_client() if use_auth else (WEB_CTX, WEB_UA)
     data = _post_json(
@@ -856,6 +863,24 @@ def load_channel_videos(channel_id, channel_name=""):
     return []
 
 
+_SUBS_PAGE = 30
+_SUBS_MAX = 400
+
+
+def _subs_page(rows, label, page=1):
+    """Teilt die gesammelte Abo-Liste in Seiten (lokal, ohne Netz). Deckel _SUBS_MAX."""
+    rows = list(rows or [])[:_SUBS_MAX]
+    start = (page - 1) * _SUBS_PAGE
+    chunk = rows[start:start + _SUBS_PAGE]
+    if start + _SUBS_PAGE < len(rows):
+        it = _make_next_page_item("local", endpoint="local", cat_label=label, page_num=page + 1)
+        it["cont_rows"] = rows
+        it["cont_start"] = start + _SUBS_PAGE
+        it["plot"] = "Zeigt aeltere Videos deiner Abos (Seite %d, insgesamt %d)." % (page + 1, len(rows))
+        chunk.append(it)
+    return chunk
+
+
 def load_local_subs_feed(force=False):
     """Neueste Videos aller am TV gemerkten Kanaele.
 
@@ -903,7 +928,7 @@ def load_local_subs_feed(force=False):
         if vid and vid not in seen:
             seen.add(vid)
             uniq.append(it)
-    res = _fill_missing_pub(uniq[:60])
+    res = _subs_page(_fill_missing_pub(uniq[:_SUBS_MAX]), "Lokale Kanal-Abos")
     if res:
         _CH_CACHE["local_subs"] = (now, list(res))
     if errs and not res:
@@ -950,7 +975,7 @@ def load_account_subs_feed(force=False):
         except Exception:
             return
         with lock:
-            bucket.extend(rows[:3])
+            bucket.extend(rows[:15])
 
     threads = []
     for cid, cname in chans[:40]:
@@ -968,7 +993,7 @@ def load_account_subs_feed(force=False):
         if vid and vid not in seen:
             seen.add(vid)
             uniq.append(it)
-    res = uniq[:60]
+    res = _subs_page(_fill_missing_pub(uniq[:_SUBS_MAX]), "Abo-Feed")
     if res:
         _CH_CACHE["acct_subs"] = (now, list(res))
     return res
@@ -983,6 +1008,8 @@ def load_account_feed():
         res = load_account_subs_feed()
     except Exception:
         res = []
+    if res:
+        return res
     if not res:
         ctx, ua = _auth_client()
         data = _post_json("https://www.youtube.com/youtubei/v1/browse", {
