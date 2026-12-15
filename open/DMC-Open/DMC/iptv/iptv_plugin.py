@@ -2855,6 +2855,15 @@ class LineaMainScreen(Screen):
         for c in self.all_cats:
             if c["name"] in h_cats:
                 continue
+            if c.get("lazy") and not c.get("loaded"):
+                # Lazy-Kategorie: noch keine Sender im RAM, trotzdem anzeigen
+                vc = {"id": c["id"], "name": c["name"], "type": c["type"], "items": [],
+                      "lazy": True, "loaded": False,
+                      "raw_cid": c.get("raw_cid") or "",
+                      "live_prefix": c.get("live_prefix") or ""}
+                self.visible_cats.append(vc)
+                by_type.setdefault(c["type"], []).append(vc)
+                continue
             vis_items = [ch for ch in c["items"] if speicher.item_key(ch) not in h_ch]
             if not vis_items:
                 continue
@@ -2868,10 +2877,14 @@ class LineaMainScreen(Screen):
                 rows.append({"label": i18n.TU(header_key), "header": True, "kind": "hdr"})
                 if tkey == "vod" and len(grp) >= 2:
                     tot_v = sum(len(c["items"]) for c in grp)
-                    rows.append({"label": "★ Alle Filme (%d)" % tot_v, "kind": "all_vod"})
+                    n_lz_v = len([c for c in grp if c.get("lazy") and not c.get("loaded")])
+                    lbl_v = ("★ Alle Filme (%d)" % tot_v) if not n_lz_v else "★ Alle Filme"
+                    rows.append({"label": lbl_v, "kind": "all_vod"})
                 elif tkey == "series" and len(grp) >= 2:
                     tot_s = sum(len(c["items"]) for c in grp)
-                    rows.append({"label": "★ Alle Serien (%d)" % tot_s, "kind": "all_series"})
+                    n_lz_s = len([c for c in grp if c.get("lazy") and not c.get("loaded")])
+                    lbl_s = ("★ Alle Serien (%d)" % tot_s) if not n_lz_s else "★ Alle Serien"
+                    rows.append({"label": lbl_s, "kind": "all_series"})
                 for c in grp:
                     rows.append({"label": "%s (%d)" % (c["name"], len(c["items"])), "kind": "cat", "cat": c})
 
@@ -2899,16 +2912,68 @@ class LineaMainScreen(Screen):
         default_keep = 0
         sm = speicher.get_settings().get("vod_sort", "added")
         if kind == "all":
+            lazy_live = [c for c in self.visible_cats if c["type"] == "live" and c.get("lazy") and not c.get("loaded")]
+            if lazy_live:
+                self["col2_title"].setText("%s \u00b7 Lade Sender \u2026" % i18n.T("all_channels"))
+                self.channels = []
+                self["ch_list"].set_items([])
+                srv_ref = self.srv
+                cats_ref = list(self.visible_cats)
+                row_ref = cat_idx
+
+                def _w_live():
+                    shards = iptv_api.load_all_live(srv_ref, cats=cats_ref)
+                    items_l = []
+                    tot_l = 0
+                    for sh in shards:
+                        tot_l += len(sh)
+                        if len(items_l) < 4000:
+                            items_l.extend(sh[:4000 - len(items_l)])
+
+                    def _d_live():
+                        if getattr(self, "active_cat_row", -1) != row_ref:
+                            return
+                        EPG_STORE.index_channels(cats_ref)
+                        if tot_l > len(items_l):
+                            self["col2_title"].setText("%s (%d / %d \u00b7 GELB=Suche)" % (i18n.T("all_channels"), len(items_l), tot_l))
+                        else:
+                            self["col2_title"].setText("%s (%d)" % (i18n.T("all_channels"), len(items_l)))
+                        self.channels = items_l
+                        self._refresh_channel_rows(keep_index_override=0)
+                        self._schedule_detail()
+
+                    run_ui(_d_live)
+
+                t_l = threading.Thread(target=_w_live)
+                t_l.daemon = True
+                t_l.start()
+                return
             items = []
+            tot_all = 0
             for c in self.visible_cats:
                 if c["type"] == "live":
-                    items.extend(c["items"])
-            self["col2_title"].setText("%s (%d)" % (i18n.T("all_channels"), len(items)))
+                    c_it = c["items"]
+                    tot_all += len(c_it)
+                    if len(items) < 4000:
+                        items.extend(c_it[:4000 - len(items)])
+            if tot_all > len(items):
+                self["col2_title"].setText("%s (%d / %d \u00b7 GELB=Suche)" % (i18n.T("all_channels"), len(items), tot_all))
+            else:
+                self["col2_title"].setText("%s (%d)" % (i18n.T("all_channels"), len(items)))
         elif kind == "all_vod":
             raw_items = []
+            n_lazy_v = 0
             for c in self.visible_cats:
                 if c["type"] == "vod":
+                    if c.get("lazy") and not c.get("loaded"):
+                        n_lazy_v += 1
+                        continue
                     raw_items.extend(c["items"])
+            if n_lazy_v and not raw_items:
+                self.channels = []
+                self["ch_list"].set_items([])
+                self["col2_title"].setText("Alle Filme \u00b7 Kategorie einzeln \u00f6ffnen (%d)" % n_lazy_v)
+                return
             self._cur_view_is_vod_series = True
             self._cur_view_base_title = "Alle Filme"
             self._cur_raw_vod_items = raw_items
@@ -2916,9 +2981,18 @@ class LineaMainScreen(Screen):
             self["col2_title"].setText("Alle Filme (%d)  ·  %s" % (len(items), i18n.u8(iptv_api.vod_sort_short(sm))))
         elif kind == "all_series":
             raw_items = []
+            n_lazy_s = 0
             for c in self.visible_cats:
                 if c["type"] == "series":
+                    if c.get("lazy") and not c.get("loaded"):
+                        n_lazy_s += 1
+                        continue
                     raw_items.extend(c["items"])
+            if n_lazy_s and not raw_items:
+                self.channels = []
+                self["ch_list"].set_items([])
+                self["col2_title"].setText("Alle Serien \u00b7 Kategorie einzeln \u00f6ffnen (%d)" % n_lazy_s)
+                return
             self._cur_view_is_vod_series = True
             self._cur_view_base_title = "Alle Serien"
             self._cur_raw_vod_items = raw_items
@@ -2932,7 +3006,7 @@ class LineaMainScreen(Screen):
             self["col2_title"].setText(i18n.T("recent"))
         else:
             cat = entry["cat"]
-            raw_items = list(cat["items"])
+            raw_items = list(iptv_api.ensure_category_loaded(self.srv, cat))
             if cat.get("type") in ("vod", "series"):
                 self._cur_view_is_vod_series = True
                 self._cur_view_base_title = i18n.u8(cat["name"])
