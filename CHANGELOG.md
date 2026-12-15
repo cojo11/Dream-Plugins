@@ -1,5 +1,26 @@
 # Changelog – DMC (DreamMultiMediaCenter)
 
+## 4.2 (OpenATV) – 2026-12-15
+
+### Neu gebaut auf der 4.0-IPK
+- Die .ipk wird jetzt aus der 4.0-IPK für OpenATV gebaut, nicht mehr aus der
+  DreamOS-.deb. Deren `control` hat die richtigen py3-Namen
+  (`Depends: enigma2, python3-core, ffmpeg`), deshalb läuft der opkg-Solver
+  nicht mehr auf `nothing provides python-core`.
+- 43 Dateien, `e2i_bridge.py` bleibt der Open-Zweig.
+
+### Behoben
+- `TypeError: Strings must be encoded before hashing` in `mc_store.item_key()`
+  über `get_resume()` – trat beim Durchblättern der Liste auf
+  (`plugin.py:2809`). Unter py3 liefert `u8()` einen `str`, `hashlib` will
+  `bytes`; der Open-Baum nutzt dafür `as_bytes()`.
+- Gelbe Taste → Sortierung: `eLabel_setText` bekam ein `unicode`-Objekt.
+  Jetzt geht der Text durch `mc_store.u8()`.
+
+### Übernommen aus 4.1
+- Abo-Liste nach Erscheinungsdatum, Verlauf „Zuletzt gesehen" auf 15 begrenzt,
+  GELB = Sortierung.
+
 ## 4.2 – 2026-12-14
 
 ### IPTV-Abfrage beschleunigt
