@@ -1,5 +1,7 @@
 {
-  "version": "4.0",
-  "apk_url": "https://github.com/cojo11/Dream-Plugins/raw/main/android/DMC-TV-v4.0.apk",
-  "changelog": "• Bessere TV-Lesbarkeit (55\"+ TV): Schriftgroesse um 7 % vergroessert & Unterkategorien links deutlich groesser in reinem Weiss\n• Live-Download-Status-Balken in der Kopfleiste + Movieplayer Dateigroesse, Spielzeit & Speicherplatz-Anzeige"
+  "version": "4.1",
+  "versionCode": 41,
+  "file": "DMC-TV-v4.1.apk",
+  "size": 5331380,
+  "changelog": "4.1: Lazy-Laden fuer Filme und Serien (Kategorien sofort, Titel beim Oeffnen), Server-Eingabe per Fernbedienung bedienbar, Standardserver Roeya vorbelegt"
 }

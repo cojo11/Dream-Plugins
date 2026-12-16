@@ -1,5 +1,12 @@
 # Changelog – DMC (DreamMultiMediaCenter)
 
+## 4.4 – Mediatheken eigene Kategorie, OK-Klapp, Deckel
+- Mediatheken sind jetzt eine eigene Kategorie in der Seitenleiste (ARD, ARTE, ZDF, 3sat, KiKA, phoenix, ZDFneo, ZDFinfo, ONE, ORF, SRF) – nicht mehr unter TV.
+- OK-Klapp ist wieder Standard: OK auf eine Box klappt sie auf und zu, GRÜN schaltet Fest → Auto → OK-Klapp.
+- „Zuletzt gesehen“ auf 15 Einträge gesamt gedeckelt (vorher 15 pro Server, deshalb 67); der Zähler zeigt denselben Deckel.
+- Infobar: Engine-Kürzel (GST/FFM/EXT/LOK) in eigener Zeile, Auflösung ohne Abschneiden bei 4K.
+- Live-Puffer: 4 MB VOD-Vorlauf, Reconnect ohne Abbruch nach 3 Versuchen, Range-Header bei Live ignoriert.
+
 ## 4.3 – YouTube-Abos seitenweise
 - Blättern in ältere Beiträge: „» Nächste Seite laden“ am Listenende öffnet eine eigene Seite (Seite 2, 3, 4 …), Zurück = vorherige Seite.
 - Pro Kanal bis zu 15 Videos (vorher 3), 30 pro Seite, insgesamt höchstens 400.

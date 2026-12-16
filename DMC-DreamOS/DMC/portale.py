@@ -177,6 +177,7 @@ PORTALS = [
 
 CATEGORIES = [
     {"id": "cat:tv", "name": "TV", "group": "main"},
+    {"id": "cat:med", "name": "Mediatheken", "group": "main"},
     {"id": "cat:musik", "name": "Musik", "group": "main"},
     {"id": "cat:social", "name": "Social Media", "group": "main"},
     {"id": "cat:plugins", "name": "Plugins", "group": "main"},
@@ -186,7 +187,6 @@ CATEGORIES = [
 
 SUB_CATEGORIES = {
     "cat:tv": [
-        ("sub:med", "Mediatheken", "cat:med", "Öffentlich-rechtliche Mediatheken: ARD, ZDF, 3sat, ARTE, KiKA, Phoenix, ORF & SRF."),
         ("sub:vod", "Filme & Comedy", "cat:vod", "Kostenlose Spielfilme bei Netzkino & ganze Comedy-Shows bei MySpass."),
         ("sub:sport", "Sport", "cat:sport", "Alle kostenlosen Live-Sport-Sender mit EPG, Bundesliga-Radio, ARD Sportschau, ZDF sportstudio & Sport-Highlights."),
         ("sub:reg", "Regional / Doku", "cat:reg", "Dritte Programme & Doku: BR, WDR, NDR, SWR, MDR, HR, rbb, SR, DW & funk."),
@@ -252,6 +252,7 @@ def get_sidebar_boxes(hidden_ids=None):
     boxes = []
     for box_id, box_name in (
         ("cat:tv", "TV"),
+        ("cat:med", "Mediatheken"),
         ("cat:musik", "Musik"),
         ("cat:social", "Social Media"),
         ("cat:plugins", "Plugins"),
@@ -259,6 +260,13 @@ def get_sidebar_boxes(hidden_ids=None):
         if box_id in hid:
             continue
         subs = []
+        if box_id == "cat:med":
+            for p in PORTALS:
+                if p.get("group") != "med":
+                    continue
+                if p["id"] in hid:
+                    continue
+                subs.append({"sid": "sub:" + p["id"], "name": p["name"], "pid": "cat:med"})
         for sid, sname, target, _plot in SUB_CATEGORIES.get(box_id, []):
             if sid in hid or target in hid:
                 continue
@@ -445,6 +453,18 @@ def load_category(cat_id):
                     out.append(mp_it)
             else:
                 out.append(_menu_entry(target, sname, "sub_cat", target, plot=plot, cat_name="%s · %s" % (parent_lbl, sname)))
+        return out
+    if cat_id == "cat:med":
+        out = []
+        parent_lbl = _CAT_NAMES.get(cat_id, "Mediatheken")
+        for p in PORTALS:
+            if p.get("group") != "med":
+                continue
+            out.append(_menu_entry(
+                p["id"], p["name"], "open_portal", p["id"],
+                plot="Öffnet %s (Suche, Rubriken, Sendung verpasst, A-Z)." % p["name"],
+                cat_name="%s · Sender" % parent_lbl,
+            ))
         return out
     if cat_id == "cat:musik":
         return fast_portale.load_radio_menu()
@@ -1868,6 +1888,9 @@ def combined_favorites_count():
     return total
 
 
+RECENT_GESAMT_MAX = 15
+
+
 def combined_recent_count():
     total = len(mc_store.recent_list())
     try:
@@ -1881,7 +1904,25 @@ def combined_recent_count():
         total += len(yt_store.recent_list())
     except Exception:
         pass
-    return total
+    return min(total, RECENT_GESAMT_MAX)
+
+
+def _recent_deckeln(gruppen, max_n=RECENT_GESAMT_MAX):
+    """Reihum aus jeder Quelle ziehen, damit der Gesamt-Deckel fair bleibt."""
+    out = []
+    idx = 0
+    while len(out) < max_n:
+        etwas = False
+        for g in gruppen:
+            if idx < len(g):
+                out.append(g[idx])
+                etwas = True
+                if len(out) >= max_n:
+                    break
+        if not etwas:
+            break
+        idx += 1
+    return out
 
 
 def _build_combined_personal_list(is_fav_mode=True):
@@ -2015,7 +2056,18 @@ def _build_combined_personal_list(is_fav_mode=True):
     except Exception:
         pass
 
+    if not is_fav_mode:
+        # "Zuletzt gesehen" bekommt einen Gesamt-Deckel ueber alle Quellen
+        sec_series = _recent_deckeln([sec_series, sec_vod, sec_live])
+        sec_vod = []
+        sec_live = []
+
     out = []
+    if not is_fav_mode:
+        if sec_series:
+            out.append({"name": "── ZULETZT GESEHEN (%d) ──" % len(sec_series), "is_header": True})
+            out.extend(sec_series)
+        return out
     if sec_series:
         out.append({"name": "── SERIEN & SENDUNGEN (%d) ──" % len(sec_series), "is_header": True})
         out.extend(sec_series)

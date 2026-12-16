@@ -760,7 +760,8 @@ class LineaPlayerScreen(
         self._cur_eng_tag = eng_tag + (" · Live" if is_live else (" · Lokal" if is_local else " · VOD"))
         self["ch_name"].setText(i18n.u8(ch.get("name", "")))
         self["ch_res"].setText(self._cur_eng_tag)
-        self["eng_badge"].setText(self._cur_eng_tag)
+        _es, _em = self._eng_short()
+        self["eng_badge"].setText(_em or _es)
         self._load_player_logo(ch)
         self._refresh_epg_bar(ch)
         self._update_badges()
@@ -1149,6 +1150,17 @@ class LineaPlayerScreen(
             speicher.set_resume(wk, pos_s, len_s, force=force)
         except Exception:
             pass
+
+    def _eng_short(self):
+        try:
+            q = (self._cur_eng_tag or "").split(" ")
+            num = q[0] if q else ""
+            name = q[2] if len(q) > 2 else ""
+            kurz = {"GStreamer": "GST", "FFmpeg": "FFM", "ExtePlayer": "EXT",
+                    "eServiceMP3": "GST", "Lokal": "LOK"}.get(name, name[:3].upper())
+            return (num, kurz)
+        except Exception:
+            return ("", "")
 
     def _update_badges(self):
         st = puffer.status(self.slot_id)

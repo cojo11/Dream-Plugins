@@ -2362,8 +2362,8 @@ class LineaMCMainScreen(Screen):
         self._update_top_status()
 
     def _sidebar_mode(self):
-        m = mc_store.u8(mc_store.get_dmc_settings().get("sidebar_mode") or "fixed")
-        return m if m in ("fixed", "auto", "ok") else "fixed"
+        m = mc_store.u8(mc_store.get_dmc_settings().get("sidebar_mode") or "ok")
+        return m if m in ("fixed", "auto", "ok") else "ok"
 
     def _sidebar_green_label(self):
         m = self._sidebar_mode()

@@ -32,6 +32,7 @@ import socket
 
 USER_AGENT = "LineaIPTV/1.1 (DreamOS)"
 CHUNK_SIZE = 32768  # 32 KB
+VOD_PREBUF_BYTES = 4 * 1024 * 1024  # Vorlauf vor dem ersten Byte an den Player
 FFMPEG_BIN = "/usr/bin/ffmpeg"
 
 
@@ -42,7 +43,10 @@ class _StreamSlot(object):
         self.use_ffmpeg = bool(use_ffmpeg)
         self.start_sec = max(0, int(start_sec or 0))
         self.is_live_src = bool(is_live_src)
-        self.prebuf_bytes = (192 * 1024) if self.use_ffmpeg else min(768 * 1024, max(256 * 1024, self.max_bytes // 5))
+        if self.is_live_src:
+            self.prebuf_bytes = (192 * 1024) if self.use_ffmpeg else min(768 * 1024, max(256 * 1024, self.max_bytes // 5))
+        else:
+            self.prebuf_bytes = (1024 * 1024) if self.use_ffmpeg else min(4 * 1024 * 1024, max(1024 * 1024, self.max_bytes // 3))
         self.chunks = deque()
         self.buffered = 0
         self.total_read = 0
@@ -483,6 +487,11 @@ def _producer_loop(slot):
                 break
             if "mp4" in slot.content_type or "matroska" in slot.content_type:
                 break
+            if slot.is_live_src and not slot.is_hls:
+                retries += 1
+                offset = 0
+                time.sleep(min(3.0, 0.5 * retries))
+                continue
             if retries < 3 and not slot.is_hls:
                 retries += 1
                 time.sleep(0.5)
@@ -492,6 +501,11 @@ def _producer_loop(slot):
         except (HTTPError, URLError, Exception) as e:
             if slot.stop_event.is_set():
                 break
+            if slot.is_live_src:
+                retries += 1
+                offset = 0
+                time.sleep(min(3.0, 0.6 * retries))
+                continue
             if retries < 3:
                 retries += 1
                 time.sleep(0.6)
@@ -603,6 +617,19 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         t.daemon = True
         t.start()
 
+        # Vorlauf: erst senden, wenn genug im RAM liegt (verhindert Stocken am Anfang)
+        prebuf = min(VOD_PREBUF_BYTES, max(1024 * 1024, meta.max_bytes // 3))
+        deadline = time.time() + 8.0
+        with reader.cond:
+            while (
+                reader.buffered < prebuf
+                and not reader.eof
+                and not meta.stop_event.is_set()
+                and not reader.stop_event.is_set()
+                and time.time() < deadline
+            ):
+                reader.cond.wait(0.1)
+
         try:
             while not meta.stop_event.is_set() and not reader.stop_event.is_set():
                 chunk = None
@@ -660,7 +687,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
         # Range-Seek Unterstützung (falls GStreamer bei VOD spult)
         rng = self.headers.get("Range")
-        if rng and rng.startswith("bytes="):
+        if rng and rng.startswith("bytes=") and not slot.is_live_src:
             try:
                 want_start = int(rng[6:].split("-")[0] or "0")
                 if want_start > 0:
