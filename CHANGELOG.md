@@ -1,5 +1,10 @@
 # Changelog – DMC (DreamMultiMediaCenter)
 
+## 4.5 – Übersetzung repariert
+- Beschreibungen werden wieder ins Deutsche übersetzt; der Übersetzungsblock fehlte im OpenATV-Baum komplett.
+- Fix unter Python 3: POST an den Übersetzer schickte Text statt Bytes (TypeError), die Ausnahme wurde still geschluckt.
+- Gilt für Filme, Serien und Folgen; RAM-Cache auf 600 Einträge gedeckelt.
+
 ## 4.4 – Mediatheken eigene Kategorie, OK-Klapp, Deckel
 - Mediatheken sind jetzt eine eigene Kategorie in der Seitenleiste (ARD, ARTE, ZDF, 3sat, KiKA, phoenix, ZDFneo, ZDFinfo, ONE, ORF, SRF) – nicht mehr unter TV.
 - OK-Klapp ist wieder Standard: OK auf eine Box klappt sie auf und zu, GRÜN schaltet Fest → Auto → OK-Klapp.

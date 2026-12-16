@@ -601,7 +601,7 @@ def ensure_category_loaded(srv, cat):
                 lg = s.get("cover") or ""
                 if lg:
                     it["logo"] = lg
-                plot = (s.get("plot") or "").strip()
+                plot = translate_to_german((s.get("plot") or "").strip())
                 if plot:
                     it["plot"] = plot[:1800]
                 ts = _parse_ts(s.get("last_modified") or s.get("added"))
@@ -798,6 +798,250 @@ def load_playlist(srv, force_refresh=False):
     return cats, epg_urls
 
 
+_DE_TRANS_CACHE = {}     # raw_text -> de_text
+_DE_TRANS_ORDER = []
+_FALLBACK_PLOT_CACHE = {}  # (kind, clean_key) -> dict
+
+_DE_STOPWORDS = set((
+    "der", "die", "das", "und", "ein", "eine", "einem", "einer", "eines",
+    "mit", "fuer", "für", "auf", "sich", "nach", "ueber", "über", "wird",
+    "werden", "als", "durch", "nicht", "auch", "seine", "seiner", "seinem",
+    "ihre", "ihrer", "ihrem", "doch", "aber", "oder", "vom", "zum", "zur",
+    "bei", "vor", "unter", "gegen", "zwischen", "waehrend", "während", "muss",
+    "kann", "hat", "haben", "sind", "ist", "war", "leben", "mann", "frau",
+    "welt", "geschichte", "familie", "jahre", "jahren", "seinen", "ihren",
+    "dieser", "diese", "dieses", "jedoch", "schon", "noch", "immer", "alles",
+))
+
+_FOREIGN_STOPWORDS = set((
+    "the", "and", "with", "from", "when", "after", "his", "her", "their",
+    "into", "about", "who", "that", "this", "they", "have", "has", "was",
+    "were", "are", "for", "not", "but", "while", "where", "between", "against",
+    "young", "life", "world", "story", "family", "years", "must", "finds",
+    "becomes", "discover", "discovers", "himself", "herself", "during", "before",
+    "dans", "avec", "pour", "une", "est", "les", "des", "sur", "qui", "son",
+    "bir", "olan", "icin", "için", "ile", "olarak", "kadar", "sonra",
+    "una", "con", "por", "para", "del", "los", "las", "como",
+))
+
+_DE_GENRE_WORDS = set((
+    "komödie", "abenteuer", "krimi", "liebesfilm", "kriegsfilm", "dokumentation",
+    "dokumentarfilm", "familie", "familienfilm", "historie", "märchen", "zeichentrick",
+))
+
+_GENRE_MAP_DE = {
+    "action": "Action",
+    "action & adventure": "Action & Abenteuer",
+    "adventure": "Abenteuer",
+    "animation": "Animation",
+    "anime": "Anime",
+    "biography": "Biografie",
+    "comedy": "Komödie",
+    "crime": "Krimi",
+    "documentary": "Dokumentation",
+    "drama": "Drama",
+    "family": "Familie",
+    "fantasy": "Fantasy",
+    "history": "Historie",
+    "horror": "Horror",
+    "kids": "Kinder",
+    "music": "Musik",
+    "musical": "Musical",
+    "mystery": "Mystery",
+    "news": "Nachrichten",
+    "reality": "Reality-TV",
+    "romance": "Liebesfilm",
+    "sci-fi": "Science-Fiction",
+    "sci-fi & fantasy": "Science-Fiction & Fantasy",
+    "science fiction": "Science-Fiction",
+    "soap": "Soap",
+    "sport": "Sport",
+    "sports": "Sport",
+    "talk": "Talkshow",
+    "thriller": "Thriller",
+    "tv movie": "TV-Film",
+    "war": "Kriegsfilm",
+    "war & politics": "Krieg & Politik",
+    "western": "Western",
+}
+
+_WORD_TOKEN_RE = re.compile(r"[a-zA-ZäöüÄÖÜßğşıİçéèêñ]+")
+_CLEAN_TITLE_TAG_RE = re.compile(
+    r"(?:\[[^\]]*\]|\([^\)]*\)|┃[^┃]*┃|\|[^\|]{1,12}\||"
+    r"\b(?:4k|uhd|fhd|hd|sd|hevc|h265|h264|x264|x265|hdr|dv|dolby|atmos|multi|dual|dl|ml|"
+    r"german|deutsch|eng|english|sub|subbed|uncut|extended|remastered|raw|vip|neu|new|"
+    r"s\d{1,2}e\d{1,3}|s\d{1,2}|staffel\s*\d+|season\s*\d+)\b)",
+    re.IGNORECASE,
+)
+_CLEAN_TITLE_PREFIX_RE = re.compile(
+    r"^(?:\s*(?:de|ger|at|ch|en|us|uk|tr|nl|fr|it|es|pl|ar|ru|ex-yu|lat|br|pt|in|vod|ser|film|serie)\s*[-|:•»/]+\s*)+",
+    re.IGNORECASE,
+)
+_YEAR_FIND_RE = re.compile(r"\b(19[5-9]\d|20[0-3]\d)\b")
+
+
+def is_german_text(txt):
+    """Erkennt zuverlässig in < 0.2ms, ob eine Film-/Serienbeschreibung bereits auf Deutsch vorliegt."""
+    u = i18n.to_unicode(txt or "").strip()
+    if not u:
+        return True
+    # Eindeutig nicht-lateinische Schriften (Arabisch, Kyrillisch, Griechisch, CJK) oder Türkisch/Französisch/Spanisch-Sonderzeichen
+    for ch in u:
+        cp = ord(ch)
+        if cp >= 0x0370 and cp not in (0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x201E, 0x2026, 0x00B7, 0x2022):
+            if (0x0370 <= cp <= 0x07FF) or (0x3000 <= cp <= 0x9FFF):
+                return False
+        if ch in ("ğ", "Ğ", "ş", "Ş", "ı", "İ", "¿", "¡", "ñ", "Ñ", "ç", "Ç", "è", "ê", "à"):
+            return False
+
+    low = u.lower()
+    if "ß" in low:
+        return True
+    tokens = [w.lower() for w in _WORD_TOKEN_RE.findall(low)]
+    if not tokens:
+        return True
+    for g_kw in _DE_GENRE_WORDS:
+        if g_kw in low:
+            return True
+
+    de_hits = 0
+    for_hits = 0
+    for w in tokens:
+        if w in _DE_STOPWORDS:
+            de_hits += 1
+        if w in _FOREIGN_STOPWORDS:
+            for_hits += 1
+    if any(c in low for c in ("ä", "ö", "ü")) and de_hits >= 1 and for_hits == 0:
+        return True
+    if for_hits > de_hits:
+        return False
+    if de_hits >= 2 and de_hits > for_hits:
+        return True
+    if len(tokens) <= 5:
+        # Kurze Texte / Genres: wenn bekannte englische Wörter auftauchen -> übersetzen
+        if for_hits >= 1:
+            return False
+        for w in tokens:
+            if w in _GENRE_MAP_DE and _GENRE_MAP_DE[w].lower() != w:
+                return False
+    return de_hits >= 1 and for_hits == 0
+
+
+def _gtx_translate_chunk(chunk_u):
+    """Ein Übersetzungs-Request per POST (keine URL-Längenbegrenzung). Liefert (text_de, ok)."""
+    body = i18n.u8("client=gtx&sl=auto&tl=de&dt=t&q=" + i18n.to_unicode(quote_plus(i18n.u8(chunk_u))))
+    # Python 3: urlopen verlangt bytes als POST-Daten, sonst TypeError -> Uebersetzung fiel still aus
+    if not isinstance(body, bytes):
+        body = body.encode("utf-8")
+    req = Request(
+        "https://translate.googleapis.com/translate_a/single",
+        data=body,
+        headers={
+            "User-Agent": "Mozilla/5.0",
+            "Accept-Encoding": "gzip",
+            "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+        },
+    )
+    ctx = _ssl_ctx()
+    resp = urlopen(req, timeout=5, context=ctx) if ctx else urlopen(req, timeout=5)
+    try:
+        raw = resp.read()
+        if (resp.info().get("Content-Encoding") or "").lower() == "gzip" or (len(raw) >= 2 and raw[:2] == b"\x1f\x8b"):
+            raw = gzip.GzipFile(fileobj=io.BytesIO(raw)).read()
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+    arr = json.loads(raw.decode("utf-8", "replace"))
+    if isinstance(arr, list) and arr and isinstance(arr[0], list):
+        src_lang = (arr[2] if len(arr) > 2 and isinstance(arr[2], (str, type(u""))) else "").lower()
+        if src_lang == "de":
+            return chunk_u, True
+        joined = "".join(i18n.to_unicode(seg[0]) for seg in arr[0] if isinstance(seg, list) and seg and seg[0]).strip()
+        if joined:
+            return joined, True
+    return chunk_u, False
+
+
+def _split_for_translate(u, limit=1500):
+    if len(u) <= limit:
+        return [u]
+    parts = []
+    cur = u""
+    for sent in re.split(r"(?<=[\.\!\?])\s+", u):
+        if len(cur) + len(sent) + 1 > limit and cur:
+            parts.append(cur)
+            cur = sent
+        else:
+            cur = (cur + u" " + sent) if cur else sent
+    if cur:
+        parts.append(cur)
+    return parts
+
+
+def translate_to_german(txt, max_chars=4000):
+    """Übersetzt fremdsprachige Beschreibungen live & kostenlos ins Deutsche (im RAM gecacht, 0 Flash-Writes)."""
+    u = i18n.to_unicode(txt or "").strip()
+    if not u or len(u) < 3:
+        return u
+    if len(u) > max_chars:
+        u = u[:max_chars].rsplit(" ", 1)[0] + " …"
+    if is_german_text(u):
+        return u
+    cached = _DE_TRANS_CACHE.get(u)
+    if cached is not None:
+        return cached
+    out_parts = []
+    all_ok = True
+    for chunk in _split_for_translate(u):
+        res_c, ok_c = chunk, False
+        for attempt in range(2):
+            try:
+                res_c, ok_c = _gtx_translate_chunk(chunk)
+                if ok_c:
+                    break
+            except Exception:
+                ok_c = False
+            time.sleep(0.4)
+        out_parts.append(res_c)
+        all_ok = all_ok and ok_c
+    out = u" ".join(out_parts).strip() or u
+
+    # Nur erfolgreiche Übersetzungen merken – bei Netzfehlern wird beim nächsten Anwählen erneut versucht
+    if all_ok:
+        _DE_TRANS_CACHE[u] = out
+        _DE_TRANS_ORDER.append(u)
+        while len(_DE_TRANS_ORDER) > 600:
+            old_k = _DE_TRANS_ORDER.pop(0)
+            _DE_TRANS_CACHE.pop(old_k, None)
+    return out
+
+
+def translate_genre_de(genre_txt):
+    u = i18n.to_unicode(genre_txt or "").strip()
+    if not u:
+        return ""
+    parts = [p.strip() for p in re.split(r"[,/|]+", u) if p.strip()]
+    if not parts:
+        return u
+    mapped = []
+    unknown = False
+    for p in parts:
+        pl = p.lower()
+        if pl in _GENRE_MAP_DE:
+            mapped.append(_GENRE_MAP_DE[pl])
+        elif is_german_text(p):
+            mapped.append(p)
+        else:
+            unknown = True
+            mapped.append(p)
+    res = ", ".join(mapped)
+    if unknown:
+        res = translate_to_german(res, max_chars=240)
+    return res
+
+
 _VOD_INFO_CACHE = {}  # (srv_id, movie_id) -> dict
 
 
@@ -819,7 +1063,7 @@ def load_vod_info(srv, movie_id):
         info = data.get("info") if isinstance(data, dict) else None
         if isinstance(info, dict):
             res = {
-                "plot": (info.get("plot") or info.get("description") or "").strip(),
+                "plot": translate_to_german((info.get("plot") or info.get("description") or "").strip()),
                 "genre": (info.get("genre") or "").strip(),
                 "year": (info.get("releasedate") or info.get("releaseDate") or "").strip()[:4],
                 "releasedate": (info.get("releasedate") or info.get("releaseDate") or "").strip(),
@@ -866,7 +1110,7 @@ def load_series_episodes(srv, series_id):
                     "ep_id": ep_id,
                     "series_id": str(series_id),
                     "url": "%s/series/%s/%s/%s.%s" % (base, u, p, ep_id, ext),
-                    "plot": (info.get("plot") or "") if isinstance(info, dict) else "",
+                    "plot": translate_to_german((info.get("plot") or "") if isinstance(info, dict) else ""),
                     "duration": (info.get("duration") or "") if isinstance(info, dict) else "",
                     "logo": (info.get("movie_image") or "") if isinstance(info, dict) else "",
                 })

@@ -1258,6 +1258,9 @@ def is_german_text(txt):
 def _gtx_translate_chunk(chunk_u):
     """Ein Übersetzungs-Request per POST (keine URL-Längenbegrenzung). Liefert (text_de, ok)."""
     body = i18n.u8("client=gtx&sl=auto&tl=de&dt=t&q=" + i18n.to_unicode(quote_plus(i18n.u8(chunk_u))))
+    # Python 3: urlopen verlangt bytes als POST-Daten, sonst TypeError -> Uebersetzung fiel still aus
+    if not isinstance(body, bytes):
+        body = body.encode("utf-8")
     req = Request(
         "https://translate.googleapis.com/translate_a/single",
         data=body,

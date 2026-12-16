@@ -1,5 +1,5 @@
 {
-  "version": "4.4",
-  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_4.4_all.ipk",
-  "changelog": "• Mediatheken sind jetzt eine eigene Kategorie in der Seitenleiste (ARD, ARTE, ZDF, 3sat, KiKA, phoenix, ZDFneo, ZDFinfo, ONE, ORF, SRF) – nicht mehr unter TV\n• OK-Klapp ist wieder Standard: OK auf eine Box klappt sie auf und zu, GRÜN schaltet Fest → Auto → OK-Klapp\n• „Zuletzt gesehen“ jetzt auf 15 Einträge gesamt gedeckelt (vorher 15 pro Server, deshalb 67)\n• Zähler neben „Zuletzt gesehen“ zeigt denselben Deckel\n• Infobar: Engine-Kürzel (GST/FFM/EXT/LOK) in eigener Zeile, Auflösung ohne Abschneiden bei 4K\n• Live-Puffer: 4 MB VOD-Vorlauf, Reconnect ohne Abbruch nach 3 Versuchen, Range-Header bei Live ignoriert\n"
+  "version": "4.5",
+  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_4.5_all.ipk",
+  "changelog": "• Beschreibungen werden wieder ins Deutsche übersetzt – der Übersetzungsblock fehlte im OpenATV-Baum komplett und wurde nachgezogen\n• Fix unter Python 3: der POST an den Übersetzer schickte Text statt Bytes (TypeError), die Ausnahme wurde still geschluckt – jetzt kodiert\n• Gilt für Filme, Serien und Folgen-Beschreibungen, RAM-Cache bleibt bei 600 Einträgen gedeckelt\n• Mediatheken sind eine eigene Kategorie in der Seitenleiste\n• OK-Klapp ist wieder Standard, GRÜN schaltet Fest → Auto → OK-Klapp\n• „Zuletzt gesehen“ auf 15 Einträge gesamt gedeckelt\n• Infobar: Engine-Kürzel in eigener Zeile, Auflösung ohne Abschneiden bei 4K\n"
 }
