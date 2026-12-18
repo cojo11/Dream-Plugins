@@ -1,5 +1,10 @@
 # Changelog – DMC (DreamMultiMediaCenter)
 
+## 4.12 – Neues Icon
+- Neues Plugin-Icon: DMC groß, darunter Dream / Media / Center untereinander, ohne Play-Symbol
+- Icon liegt als plugin.png (150x150) im Paket, logo.png bleibt unverändert
+- Sonst keine Änderungen: alle übrigen Dateien byte-gleich zu 4.11
+
 ## 4.5 – Übersetzung repariert
 - Beschreibungen werden wieder ins Deutsche übersetzt; der Übersetzungsblock fehlte im OpenATV-Baum komplett.
 - Fix unter Python 3: POST an den Übersetzer schickte Text statt Bytes (TypeError), die Ausnahme wurde still geschluckt.

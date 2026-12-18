@@ -1,5 +1,5 @@
 {
-  "version": "4.5",
-  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_4.5_all.deb",
-  "changelog": "• Beschreibungen werden wieder ins Deutsche übersetzt – der Übersetzungsblock fehlte im OpenATV-Baum komplett und wurde nachgezogen\n• Fix unter Python 3: der POST an den Übersetzer schickte Text statt Bytes (TypeError), die Ausnahme wurde still geschluckt – jetzt kodiert\n• Gilt für Filme, Serien und Folgen-Beschreibungen, RAM-Cache bleibt bei 600 Einträgen gedeckelt\n• Mediatheken sind eine eigene Kategorie in der Seitenleiste\n• OK-Klapp ist wieder Standard, GRÜN schaltet Fest → Auto → OK-Klapp\n• „Zuletzt gesehen“ auf 15 Einträge gesamt gedeckelt\n• Infobar: Engine-Kürzel in eigener Zeile, Auflösung ohne Abschneiden bei 4K\n"
+  "version": "4.12",
+  "deb_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/releases/enigma2-plugin-extensions-dmc_4.12_all.deb",
+  "changelog": "• Neues Plugin-Icon: DMC groß, darunter Dream / Media / Center untereinander, ohne Play-Symbol\n• Icon liegt als plugin.png (150x150) im Paket, logo.png bleibt unverändert\n• Sonst keine Änderungen: alle übrigen Dateien byte-gleich zu 4.11\n"
 }

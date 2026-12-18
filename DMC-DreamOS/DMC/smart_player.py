@@ -512,7 +512,10 @@ def build_engine_chain(url, is_live=False, is_audio=False, name="", hint="", pre
                 modes = ["5002", "5001", "4097"] if is_loc_proxy else ["5002", "5001", "4097", "1_ff"]
         else:
             if is_loc_proxy:
-                modes = ["4097", "8193"]
+                # 1_ff als dritter Kandidat: der Proxy reicht Live-TS ohne +genpts durch,
+                # bei Upstream-Reconnects springt der PCR -> Ton laeuft asynchron.
+                # 4097 bleibt erst Wahl, FFmpeg-TS ist per GELB umschaltbar.
+                modes = ["4097", "8193", "1_ff"]
             elif kind == "raw_ts":
                 modes = ["1_ts", "8193", "4097", "1_ff"]
             elif kind == "hls":

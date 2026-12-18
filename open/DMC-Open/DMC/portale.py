@@ -606,6 +606,8 @@ def _mvw_row_to_item(r, fallback_ch="", show_time=False):
     url = r.get("url_video_hd") or r.get("url_video") or r.get("url_video_low") or ""
     if not url:
         return None
+    if "audiodeskription" in ((r.get("title") or "") + " " + (r.get("topic") or "")).lower():
+        return None
     ch_lbl = r.get("channel") or fallback_ch or "Mediathek"
     topic = (r.get("topic") or "").strip()
     title = (r.get("title") or "").strip()
@@ -828,6 +830,8 @@ def search_mediathekview(query, size=70):
         title = (r.get("title") or "").strip()
         dur_s = int(r.get("duration") or 0)
         ts = int(r.get("timestamp") or 0)
+        if "audiodeskription" in ((r.get("title") or "") + " " + (r.get("topic") or "")).lower():
+            continue
         items.append({
             "portal": "mvw:%s" % ch_lbl,
             "id": str(r.get("id") or url),
@@ -877,9 +881,22 @@ def _ard_img(teaser):
     return ""
 
 
+def _ist_ard_ad(t, href=""):
+    """True, wenn der Teaser die Audiodeskription-Fassung ist (Hörfilm)."""
+    h = (href or "").lower()
+    if "/audiodeskription" in h or "audiodeskription" in h:
+        return True
+    for _k in ("longTitle", "shortTitle", "title"):
+        if "audiodeskription" in (t.get(_k) or "").lower():
+            return True
+    return False
+
+
 def _ard_teaser_to_item(t, wtitle="", portal="ard_home"):
     href = ((t.get("links") or {}).get("target") or {}).get("href") or ""
     if not href:
+        return None
+    if _ist_ard_ad(t, href):
         return None
     ttype = (t.get("type") or "").lower()
     is_folder = (
@@ -1060,6 +1077,8 @@ def load_ard_verpasst_channel(iso_day, ch_idx):
             uid = tgt.get("urlId") or ""
             if not uid:
                 continue
+            if _ist_ard_ad(e, uid):
+                continue
             b_on = (e.get("broadcastedOn") or "")
             hm = b_on[11:16] if len(b_on) >= 16 and "T" in b_on else ""
             raw_title = (e.get("title") or tgt.get("title") or "Sendung").strip()
@@ -1116,15 +1135,27 @@ def resolve_ard_item(item):
                 if not u:
                     continue
                 q = str(m.get("maxHResolutionPx") or m.get("_quality") or "")
+                # Punkte aus der Aufloesung: 1080 -> 1080, 720 -> 720, 540 -> 540.
                 score = 0
-                if ".mp4" in u.lower():
-                    score += 100
-                if "1080" in q:
-                    score += 50
-                elif "720" in q:
-                    score += 40
-                elif "540" in q or "480" in q:
-                    score += 20
+                for _tok in ("2160", "1440", "1080", "720", "540", "480", "360"):
+                    if _tok in q:
+                        score = int(_tok)
+                        break
+                if score == 0:
+                    score = int(m.get("maxVResolutionPx") or 0) or 1
+                ul = u.lower()
+                # Audiodeskription (Hoerfilm) hat Vorrang in der Liste, darf
+                # aber nie gewinnen: sonst beschreibt eine Stimme das Bild.
+                for _a in (m.get("audios") or []):
+                    if (_a.get("kind") or "") == "audio-description":
+                        score -= 10000
+                        break
+                if ".m3u8" in ul:
+                    # HLS-Master: der Player nimmt daraus die erste/niedrigste
+                    # Stufe. Nur als Notloesung, nie gegen ein progressives MP4.
+                    score -= 5000
+                elif ".mp4" in ul:
+                    score += 200
                 if score > best_score:
                     best_score = score
                     best_url = u
@@ -1277,13 +1308,79 @@ def resolve_arte_stream(item):
         u = st.get("url") or ""
         if not u:
             continue
-        sc = 100 if st.get("mainQuality", {}).get("code") == "HD" else 50
-        if "de" in (st.get("versions") or [{}])[0].get("code", "").lower():
+        mq = st.get("mainQuality") or {}
+        lbl = str(mq.get("label") or "")
+        sc = 0
+        for _tok in ("2160", "1440", "1080", "720", "540", "480", "360"):
+            if _tok in lbl:
+                sc = int(_tok)
+                break
+        if sc == 0:
+            sc = 100 if mq.get("code") in ("HD", "XQ", "EQ") else 50
+        _v = (st.get("versions") or [{}])[0]
+        if (_v.get("audioLanguage") or "").lower().startswith("de"):
+            sc += 60
+        elif "de" in (_v.get("code") or "").lower():
             sc += 40
+        # Hoerfilm-Fassung nie nehmen, wenn es eine normale gibt.
+        if _v.get("audioDescription"):
+            sc -= 10000
         if sc > best_sc:
             best_sc = sc
             best_u = u
+    if best_u:
+        # ARTE liefert nur eine Master-Liste; darin steckt 1080p. Ohne
+        # Aufloesen nimmt der Player die erste Stufe (432p).
+        best_u = _hls_beste_stufe(best_u) or best_u
     return encode_media_url(best_u)
+
+
+_HLS_STUFEN_CACHE = {}
+
+
+def _hls_beste_stufe(master_url):
+    """Liest eine HLS-Master-Liste und gibt die hoechste Video-Stufe zurueck."""
+    if ".m3u8" not in (master_url or "").lower():
+        return ""
+    now = time.time()
+    c = _HLS_STUFEN_CACHE.get(master_url)
+    if c and (now - c[0]) < 1800:
+        return c[1]
+    try:
+        txt = http_get(master_url, timeout=10)
+    except Exception:
+        return ""
+    best_u = ""
+    best_px = -1
+    zeilen = (txt or "").splitlines()
+    i = 0
+    while i < len(zeilen):
+        ln = zeilen[i].strip()
+        if ln.startswith("#EXT-X-STREAM-INF"):
+            px = 0
+            mm = re.search(r"RESOLUTION=(\d+)x(\d+)", ln)
+            if mm:
+                try:
+                    px = int(mm.group(1)) * int(mm.group(2))
+                except Exception:
+                    px = 0
+            nxt = ""
+            j = i + 1
+            while j < len(zeilen):
+                cand = zeilen[j].strip()
+                if cand and not cand.startswith("#"):
+                    nxt = cand
+                    break
+                j += 1
+            if nxt and px > best_px:
+                best_px = px
+                best_u = nxt
+            i = j
+        i += 1
+    if len(_HLS_STUFEN_CACHE) > 60:
+        _HLS_STUFEN_CACHE.clear()
+    _HLS_STUFEN_CACHE[master_url] = (now, best_u)
+    return best_u
 
 
 # ================================================================ 4) Netzkino (Legale Gratis-Filme)
