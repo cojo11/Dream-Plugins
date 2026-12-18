@@ -168,7 +168,8 @@ class YTList(MenuList):
         new_idx = self.getSelectedIndex()
         old_idx = self._last_sel
         self._last_sel = new_idx
-        if self._focused and 0 <= old_idx < len(self._raw) and 0 <= new_idx < len(self._raw):
+        # 4.13: auch ohne Fokus neu zeichnen, sonst bleibt der Balken stehen
+        if 0 <= old_idx < len(self._raw) and 0 <= new_idx < len(self._raw):
             self._update_entry(old_idx)
             self._update_entry(new_idx)
 
@@ -199,6 +200,12 @@ class YTList(MenuList):
     def set_focused(self, focused):
         self._focused = bool(focused)
         self._refresh_visuals()
+        # 4.13: Slider mitziehen, sonst steht der Scrollbalken oben fest
+        if self._raw:
+            self._last_sel = max(0, min(len(self._raw) - 1, self.getSelectedIndex()))
+            if self.instance is not None:
+                self.moveToIndex(self._last_sel)
+            self.l.invalidate()
 
     def set_active_index(self, idx):
         self._active_idx = idx

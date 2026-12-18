@@ -1,5 +1,5 @@
 {
-  "version": "4.12",
-  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_4.12_all.ipk",
-  "changelog": "• Neues Plugin-Icon: DMC groß, darunter Dream / Media / Center untereinander, ohne Play-Symbol\n• Icon liegt als plugin.png (150x150) im Paket, logo.png bleibt unverändert\n• Sonst keine Änderungen: alle übrigen Dateien byte-gleich zu 4.11\n"
+  "version": "4.13",
+  "ipk_url": "https://raw.githubusercontent.com/cojo11/Dream-Plugins/main/open/releases/enigma2-plugin-extensions-dmc_4.13_all.ipk",
+  "changelog": "• YouTube: Auswahlrahmen jetzt 3 px dick und in Blau, sauber innerhalb der Zeile\n• YouTube: Scrollbalken laeuft mit, auch wenn die Videospalte den Fokus hat\n• Sonst keine Aenderungen: alle uebrigen Dateien byte-gleich zu 4.12\n"
 }

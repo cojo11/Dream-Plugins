@@ -63,9 +63,9 @@ def _scrollbar_attrs():
         sb_bg = os.path.join(d, "scroll_bg.png")
         if os.path.isfile(sb_fg) and os.path.isfile(sb_bg):
             return (
-                'scrollbarMode="showOnDemand" scrollbarWidth="6" scrollbarBorderWidth="0" '
-                'scrollbarForegroundPixmap="%s" scrollbarBackgroundPixmap="%s"'
-                % (sb_fg, sb_bg)
+                'scrollbarMode="showOnDemand" scrollbarWidth="6" scrollbarSliderBorderWidth="0" '
+                'scrollbarSliderPicture="%s" scrollbarValuePicture="%s" scrollbarSliderBackgroundPicture="%s"'
+                % (sb_fg, sb_fg, sb_bg)
             )
     return 'scrollbarMode="showOnDemand"'
 
@@ -448,7 +448,7 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
         col = COL_TEXT
         back = COL_ROW_SEL
         b_col = COL_BORDER_ACCENT
-        b_w = max(1, sx(1))
+        b_w = max(2, sx(3))
     elif active:
         col = COL_GOLD
         back = COL_ROW_ACT
@@ -470,8 +470,8 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
         return [
             obj,
             MultiContentEntryText(
-                pos=(sx(2), sy(1)),
-                size=(width - sx(4), height - sy(2)),
+                pos=(sx(4), sy(4)),
+                size=(width - sx(8), height - sy(8)),
                 font=0,
                 flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
                 text="",
@@ -503,8 +503,8 @@ def make_row_entry(obj, text, width, height, is_header=False, active=False, focu
     return [
         obj,
         MultiContentEntryText(
-            pos=(sx(2), sy(1)),
-            size=(width - sx(4), height - sy(2)),
+            pos=(sx(4), sy(4)),
+            size=(width - sx(8), height - sy(8)),
             font=0,
             flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER,
             text="  " + txt,

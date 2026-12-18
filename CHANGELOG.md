@@ -1,5 +1,12 @@
 # Changelog – DMC (DreamMultiMediaCenter)
 
+## 4.13 – YouTube-Auswahlrahmen
+
+- Auswahlrahmen in der Videoliste: 3 px dick, Farbe #3B9EFF, 4 px von der Zeilenkante eingerückt
+- Scrollbalken läuft mit, auch wenn die Videospalte den Fokus hat (`_on_sel_change` ohne Fokus-Prüfung, `set_focused` ruft `moveToIndex`)
+- `yt/yt_plugin.py` 63347 B, `yt/yt_skin.py` 25591 B, `mc_store.py` auf 4.13
+- Alle übrigen 39 Dateien byte-gleich zu 4.12
+
 ## 4.12 – Neues Icon
 - Neues Plugin-Icon: DMC groß, darunter Dream / Media / Center untereinander, ohne Play-Symbol
 - Icon liegt als plugin.png (150x150) im Paket, logo.png bleibt unverändert
