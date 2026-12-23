@@ -102,6 +102,7 @@ build_one() {
         LIBCRYPTO_LIB="-L$CROSS_LIBDIR -lcrypto" \
         ZLIB_LIB="-L$CROSS_LIBDIR -lz" \
         DVBAPI_LIB="-L$CROSS_LIBDIR -ldvbcsa" \
+        EXTRA_LDFLAGS="-Wl,--no-gc-sections" \
         > "/tmp/make-$VAR.log" 2>&1; then
         echo "FEHLER: make fuer $VAR" >&2
         tail -n 25 "/tmp/make-$VAR.log" >&2
