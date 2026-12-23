@@ -50,12 +50,12 @@ fetch_repo() {
     CACHE=$BUILD/src-$(echo "$REPO" | sed -e 's|.*/||' -e 's|\.git$||')
     if [ ! -d "$CACHE/.git" ]; then
         rm -rf "$CACHE"
-        git clone --depth 1 "$REPO" "$CACHE"
+        git clone --depth 1 "$REPO" "$CACHE" >&2
     fi
     cd "$CACHE"
-    git fetch --depth 1 origin master || git fetch --depth 1 origin main || true
-    git reset --hard FETCH_HEAD 2>/dev/null || true
-    echo "$CACHE"
+    git fetch --depth 1 origin master >&2 2>&1 || git fetch --depth 1 origin main >&2 2>&1 || true
+    git reset --hard FETCH_HEAD >&2 2>&1 || true
+    cd - >/dev/null
 }
 
 build_one() {
@@ -68,7 +68,7 @@ build_one() {
 
     echo "== $PKG  ($REPO)"
 
-    CACHE=$(fetch_repo "$REPO")
+    fetch_repo "$REPO"
     REV=$(cd "$CACHE" && git rev-parse --short HEAD)
     REVDATE=$(cd "$CACHE" && git log -1 --format=%cd --date=short)
 
