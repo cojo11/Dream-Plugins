@@ -82,17 +82,31 @@ build_one() {
         return 1
     fi
     tail -n 3 /tmp/make-$VAR.log
-    if [ ! -x "$WORK/oscam" ]; then
-        echo "FEHLER: $VAR wurde nicht gebaut" >&2
+    BIN=""
+    if [ -x "$WORK/oscam" ]; then
+        BIN="$WORK/oscam"
+    else
+        BIN=$(ls -1 "$WORK"/Distribution/oscam-* 2>/dev/null | grep -v '\.debug$' | head -n 1)
+    fi
+    if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
+        echo "FEHLER: $VAR wurde nicht gebaut (kein Binary gefunden)" >&2
+        ls -1 "$WORK/Distribution" 2>/dev/null | head -n 10 >&2
         return 1
     fi
+    BUILTVER=$(basename "$BIN" | sed -e 's/^oscam-//' -e 's/@.*//')
+    echo "   Binary: $(basename "$BIN")  ($(stat -c%s "$BIN") Bytes)"
 
     ROOT=$BUILD/root-$VAR
     rm -rf "$ROOT"
     mkdir -p "$ROOT/usr/bin" "$ROOT/DEBIAN"
-    cp "$WORK/oscam" "$ROOT/usr/bin/oscam_${VAR#oscam-}"
+    cp "$BIN" "$ROOT/usr/bin/oscam_${VAR#oscam-}"
     chmod 755 "$ROOT/usr/bin/oscam_${VAR#oscam-}"
     strip "$ROOT/usr/bin/oscam_${VAR#oscam-}" 2>/dev/null || true
+
+    case "$BUILTVER" in
+        ""|*"@"*) : ;;
+        *) VER="$BUILTVER" ;;
+    esac
 
     SIZE=$(du -sk "$ROOT" | awk '{print $1}')
     cat > "$ROOT/DEBIAN/control" <<EOF
