@@ -16,6 +16,7 @@ Aufrufe:
 import argparse
 import os
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SECRET_FILE = os.path.join(ROOT, "sf_secret.txt")
@@ -124,7 +125,9 @@ def main():
 
     done = 0
     skipped = 0
-    for p, r, s in jobs:
+    failed = 0
+    t0 = time.time()
+    for i, (p, r, s) in enumerate(jobs, 1):
         target = base + "/" + r
         ensure(os.path.dirname(target))
         if a.skip_existing:
@@ -134,12 +137,21 @@ def main():
                     continue
             except IOError:
                 pass
-        sf.put(p, target)
-        done += 1
-        print("  hoch %-70s %9d" % (r, s), flush=True)
+        try:
+            sf.put(p, target)
+            done += 1
+        except Exception as ex:
+            failed += 1
+            print("  FEHLER %-60s %s" % (r, ex), flush=True)
+            continue
+        if i % 25 == 0 or i == len(jobs):
+            mb = sum(x[2] for x in jobs[:i]) / 1048576.0
+            dt = time.time() - t0
+            print("  %d/%d  %d hoch, %d uebersprungen, %d Fehler  %.1f MB  %.0f s  %.1f MB/min"
+                  % (i, len(jobs), done, skipped, failed, mb, dt, mb / max(dt, 1) * 60), flush=True)
     sf.close()
     cl.close()
-    print("hochgeladen: %d, uebersprungen: %d" % (done, skipped))
+    print("hochgeladen: %d, uebersprungen: %d, Fehler: %d" % (done, skipped, failed))
     return 0
 
 
