@@ -1,0 +1,729 @@
+Package: dmc-cam-gbox-02.2a
+Version: 02.2a-git811.n.3-r0
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: gbox.net
+OE: 2.6
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4)
+Source: ftp://www.unknown.com
+Replaces: gp4-cam-gbox-02.2a
+Conflicts: gp4-cam-gbox-02.2a
+Filename: ./cams/dmc-cam-gbox-02.2a_02.2a-git811.n.3-r0_arm64.deb
+Size: 261878
+MD5sum: bff6738c43ccfcc6d4320b3e2eb685ba
+SHA1: c700088ded7c74fc9aeee4bf230479d5f6f1d353
+SHA256: a096bb37daa515093b99402fbab90cc82a70f55a0741d4dfdbaf6d9c4a002cd1
+Description: Gbox 02.2A_git811.N.3. No Configs and Keys included ~ 520KB [DMC-Umbau ohne GP4]
+
+Package: dmc-cam-ncam
+Version: 6.9-r4
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: ldteam
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n)
+Source: https://github.com/javilonas/NCam
+Replaces: gp4-cam-ncam
+Conflicts: gp4-cam-ncam
+Filename: ./cams/dmc-cam-ncam_6.9-r4_arm64.deb
+Size: 718292
+MD5sum: a9d5e427da6a5d802ad7d364231cb0a8
+SHA1: 5811e99e066028e16cf6f8d31a834f3e2f8a66b5
+SHA256: 5140782fb6129a790fd12dbb795c5a10eec40a173e8ac3cd7e3dc1f240837a18
+Description: Ncam 6.9-r4 (Oficial) ~ 1,4MB [DMC-Umbau ohne GP4]
+ Ncam 6.9-r4 (Oficial) Startscript. No Config included!
+
+Package: dmc-cam-oscam-1.20-ipv6
+Version: 1.20-ipv6-svn11734-r798
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Streamboard
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n)
+Source: ftp://www.unknown.com
+Replaces: gp4-cam-oscam-1.20-ipv6
+Conflicts: gp4-cam-oscam-1.20-ipv6
+Filename: ./cams/dmc-cam-oscam-1.20-ipv6_1.20-ipv6-svn11734-r798_arm64.deb
+Size: 980140
+MD5sum: 420ebb9267e025bdec3703495ff24726
+SHA1: f390a40eabf71b4a2d5184df5c52ea3e91f3b98c
+SHA256: fad804680374e1b9d0fbc7068cd6e1ab64007283f535c627bf869aa7ea5e1f2b
+Description: OSCam 1.20 svn11734 (Standard WebIf+ipv6) ~ 1000KB [DMC-Umbau ohne GP4]
+ OSCam 1.20 svn11734 (Standard WebIf+ipv6) and OSEmu Startscript. No Config included!
+
+Package: dmc-cam-oscam-1.20
+Version: 1.20-svn11734-r798
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Streamboard
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n)
+Source: ftp://www.unknown.com
+Replaces: gp4-cam-oscam-1.20
+Conflicts: gp4-cam-oscam-1.20
+Filename: ./cams/dmc-cam-oscam-1.20_1.20-svn11734-r798_arm64.deb
+Size: 978560
+MD5sum: e046fb75a412fd04614f862890f8734c
+SHA1: e7197bffb341743667c0877a10235d38554f8c43
+SHA256: a2ba1884cd0f2f21197a951c612095d528645c835e35fa8899ee978e7c6ec1c1
+Description: OSCam 1.20 svn11734 (Standard WebIf) ~ 1000KB [DMC-Umbau ohne GP4]
+ OSCam 1.20 svn11734 (Standard WebIf) and OSEmu Startscript. No Config included!
+
+Package: dmc-cam-oscam-2-emu
+Version: 2.26.12-12082-802
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Streamboard, lpm11 <lpm11@lpm11>, tem_invictus, fegol, icb, loka, kitte888, youtube18, WXbet and many more
+Replaces: dmc-cam-oscam-icam, dmc-cam-oscam-1.30-emu, dmc-cam-oscam-2, dmc-cam-oscam-2-ipv6, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2-emu
+Conflicts: dmc-cam-oscam-icam, dmc-cam-oscam-1.30-emu, dmc-cam-oscam-2, dmc-cam-oscam-2-ipv6, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2-emu
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libssl1.0.2 (>= 1.0.2n), gstreamer1.0-libav (>= 1.10.4-r2.0)
+Source: https://github.com/oscam-emu/oscam-patched.git
+Filename: ./cams/dmc-cam-oscam-2-emu_2.26.12-12082-802_arm64.deb
+Size: 912062
+MD5sum: 0c98dd052c2f4be02ea418663145d4b9
+SHA1: b6f1be7017103b05e1b5330fc4a54a3468344e38
+SHA256: e7c595042d9c93ec56b979c705a92ebc3db86eb107afb69f814c3d18589a74c5
+Description: Version: 2.26.12-12082-802 GIT: 3b9e8dc7 (Standard WebIf+emu) ~ 936KB [DMC-Umbau ohne GP4]
+ Version: 2.26.12-12082-802 GIT: 3b9e8dc7 (Standard WebIf+emu) with Stream Relay. No Config included!
+
+Package: dmc-cam-oscam-2-ipv6-emu
+Version: 2.26.12-12082-802
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Streamboard, lpm11 <lpm11@lpm11>, tem_invictus, fegol, icb, loka, kitte888, youtube18, WXbet and many more
+Replaces: dmc-cam-oscam-icam-ipv6, dmc-cam-oscam-1.30-ipv6-emu, dmc-cam-oscam-2, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6, gp4-cam-oscam-2-ipv6-emu
+Conflicts: dmc-cam-oscam-icam-ipv6, dmc-cam-oscam-1.30-ipv6-emu, dmc-cam-oscam-2, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6, gp4-cam-oscam-2-ipv6-emu
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libssl1.0.2 (>= 1.0.2n), gstreamer1.0-libav (>= 1.10.4-r2.0)
+Source: https://github.com/oscam-emu/oscam-patched.git
+Filename: ./cams/dmc-cam-oscam-2-ipv6-emu_2.26.12-12082-802_arm64.deb
+Size: 913880
+MD5sum: 99d16461271ed5c5e285f26ae523d8c4
+SHA1: b6103cd7328444ba01fac7b440978abae6d6cd96
+SHA256: c8a0ec006fe429eef15db83ebac187199854dd8a7b5cbd3b6161f9f1965ae60d
+Description: Version: 2.26.12-12082-802 GIT: 3b9e8dc7 (Standard WebIf+ipv6+emu) ~ 940KB [DMC-Umbau ohne GP4]
+ Version: 2.26.12-12082-802 GIT: 3b9e8dc7 (Standard WebIf+ipv6+emu) with Stream Relay. No Config included!
+
+Package: dmc-cam-oscam-2-ipv6
+Version: 2.26.12-12082
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Streamboard, lpm11 <lpm11@lpm11>, tem_invictus, fegol, icb, loka, kitte888, youtube18, WXbet and many more
+Replaces: dmc-cam-oscam-icam-ipv6, dmc-cam-oscam-icam-streamrelay-ipv6, dmc-cam-oscam-icam-streamrelay-libdvbcsa-ipv6, dmc-cam-oscam-1.30-ipv6, dmc-cam-oscam-2, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2-ipv6
+Conflicts: dmc-cam-oscam-icam-ipv6, dmc-cam-oscam-icam-streamrelay-ipv6, dmc-cam-oscam-icam-streamrelay-libdvbcsa-ipv6, dmc-cam-oscam-1.30-ipv6, dmc-cam-oscam-2, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2-ipv6
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libssl1.0.2 (>= 1.0.2n), gstreamer1.0-libav (>= 1.10.4-r2.0)
+Source: https://git.streamboard.tv/common/oscam.git
+Filename: ./cams/dmc-cam-oscam-2-ipv6_2.26.12-12082_arm64.deb
+Size: 865658
+MD5sum: e20d25a2d48eaea3a61c4fe71a73f680
+SHA1: fe6cf1a0f2c10fc73d16e321fd57339eda4e957f
+SHA256: ea8f0083acb22d347817ee0a9275a8691f4690296075d38d8ee3589c48ff4bb3
+Description: Version: 2.26.12-12082 GIT: 3b9e8dc7 (Standard WebIf+ipv6) ~ 892KB [DMC-Umbau ohne GP4]
+ Version: 2.26.12-12082 GIT: 3b9e8dc7 (Standard WebIf+ipv6) . No Config included!
+
+Package: dmc-cam-oscam-2
+Version: 2.26.12-12082
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Streamboard, lpm11 <lpm11@lpm11>, tem_invictus, fegol, icb, loka, kitte888, youtube18, WXbet and many more
+Replaces: dmc-cam-oscam-icam, dmc-cam-oscam-icam-streamrelay, dmc-cam-oscam-icam-streamrelay-libdvbcsa, dmc-cam-oscam-1.30, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2
+Conflicts: dmc-cam-oscam-icam, dmc-cam-oscam-icam-streamrelay, dmc-cam-oscam-icam-streamrelay-libdvbcsa, dmc-cam-oscam-1.30, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libssl1.0.2 (>= 1.0.2n), gstreamer1.0-libav (>= 1.10.4-r2.0)
+Source: https://git.streamboard.tv/common/oscam.git
+Filename: ./cams/dmc-cam-oscam-2_2.26.12-12082_arm64.deb
+Size: 864288
+MD5sum: 624efc249b93bd0f56cfecaad7c37ae4
+SHA1: 462e25b989d837a7c463dabe4b762d94daec812a
+SHA256: 5fc681144f3221c265c3ba13f43801b273da64298e8a737b82d367454b326298
+Description: Version: 2.26.12-12082 GIT: 3b9e8dc7 (Standard WebIf) ~ 888KB [DMC-Umbau ohne GP4]
+ Version: 2.26.12-12082 GIT: 3b9e8dc7 (Standard WebIf) with Stream Relay. No Config included!
+
+Package: dmc-cam-oscam-cycecplus
+Version: 11991-efe064ec
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Streamboard, mod by S4A
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libpcsclite1
+Source: https://trac.streamboard.tv/oscam/browser/trunk
+Replaces: gp4-cam-oscam-cycecplus
+Conflicts: gp4-cam-oscam-cycecplus
+Filename: ./cams/dmc-cam-oscam-cycecplus_11991-efe064ec_arm64.deb
+Size: 801796
+MD5sum: 10f9ab97bcb2c30f782124dcc3dd5fb8
+SHA1: 2a12169dde5af51762a01ed09c6bae9ee3d4b916
+SHA256: 3f50142e202ad3789c8d0ea252dfd12b8b9739e711862b5d2fd1d52350aad630
+Description: OSCam CyCeC+ 11991@efe064ec (Standard WebIf) ~ 1,7MB [DMC-Umbau ohne GP4]
+ OSCam CyCeC+ 11991@efe064ec (Standard WebIf) with CyCeC+, mega8.60 plus Logo SAT-4-ALL. No Config included!
+
+Package: dmc-cam-oscam-modern
+Version: 1543-r0
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: gorgone
+Replaces: dmc-cam-oscam-modern-1.20, gp4-cam-oscam-modern
+Conflicts: dmc-cam-oscam-modern-1.20, gp4-cam-oscam-modern
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libc6 (>= 2.25), libcrypto1.0.2 (>= 1.0.2n), libpcsclite1 (>= 1.8.13), libssl1.0.2 (>= 1.0.2n), libusb-1.0-0 (>= 1.0.21)
+Source: https://board.newnigma2.to/wbb4/
+Filename: ./cams/dmc-cam-oscam-modern_1543-r0_arm64.deb
+Size: 653474
+MD5sum: 780b7f43c0b1a47d4b7d64804c4e9f58
+SHA1: a5cea9c611bbe0f8490e2d3d0f0553b5bc410e4e
+SHA256: eb8426d675342624e2757f851ae362f844bcef0539cfa71f94b950bce630cfae
+Description: OSCam modern (Modern WebIf) ~ 1,4MB [DMC-Umbau ohne GP4]
+ OSCam modern (Modern WebIf) and OSEmu Startscript. No Config included!
+
+Package: dmc-cam-oscam-smod-ipv6
+Version: 2398-r798
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Schimmelreiter
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n)
+Source: https://github.com/Schimmelreiter/oscam-smod
+Replaces: gp4-cam-oscam-smod-ipv6
+Conflicts: gp4-cam-oscam-smod-ipv6
+Filename: ./cams/dmc-cam-oscam-smod-ipv6_2398-r798_arm64.deb
+Size: 1001688
+MD5sum: 253fb36b3d99609300dbf40a0058248f
+SHA1: 38fa1f57c8d35991ed865fc5df536f89b9754230
+SHA256: df049556e93f8a63039c618dd78673b13da63082e94c61eb03391cdfaea4e510
+Description: OSCam smod moded by Schimmelreiter ~ 1,0MB [DMC-Umbau ohne GP4]
+ OSCam smod moded by Schimmelreiter and OSEmu Startscript. No Config included!
+
+Package: dmc-cam-oscam-smod
+Version: 2398-r798
+Architecture: arm64
+PackageArch: aarch64
+Section: cam
+Priority: optional
+Maintainer: Schimmelreiter
+HomePage: http://www.i-have-a-dreambox.com
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n)
+Source: https://github.com/Schimmelreiter/oscam-smod
+Replaces: gp4-cam-oscam-smod
+Conflicts: gp4-cam-oscam-smod
+Filename: ./cams/dmc-cam-oscam-smod_2398-r798_arm64.deb
+Size: 1000264
+MD5sum: c5ee8c0a21bb2d6a5c798a1087492c14
+SHA1: 32ed910638648eab1fc915d8f212996dbc48b7c5
+SHA256: 0898a2caa984550e9d2627e783b4fe06ab391d88f67123b789c78bcdf3394ba4
+Description: OSCam smod moded by Schimmelreiter ~ 1,0MB [DMC-Umbau ohne GP4]
+ OSCam smod moded by Schimmelreiter and OSEmu Startscript. No Config included!
+
+Package: dmc-conf-gbox
+Version: 20110721-r0
+Architecture: all
+PackageArch: all
+Section: conf
+Priority: optional
+Maintainer: gbox.net
+Replaces: gp4-conf-gbox
+Conflicts: gp4-conf-gbox
+Filename: ./cams/dmc-conf-gbox_20110721-r0_all.deb
+Size: 8636
+MD5sum: 48515aa9da65c23cb49a73f64fa75d46
+SHA1: aa3e98616e5d013f46b910cacabd82c2013e2789
+SHA256: d283e57cf328080313d1519a715eba239aa0553fe9b1b1cdc474ecf937b3cffc
+Description: Gbox-config ~ 80KB [DMC-Umbau ohne GP4]
+
+Package: dmc-conf-ncam-6.6
+Version: 6.6-r1
+Architecture: all
+PackageArch: all
+Section: conf
+Priority: optional
+Maintainer: ldteam
+HomePage: http://www.lonasdigital.com
+Source: http://www.lonasdigital.com/ncam-1225/
+Replaces: gp4-conf-ncam-6.6
+Conflicts: gp4-conf-ncam-6.6
+Filename: ./cams/dmc-conf-ncam-6.6_6.6-r1_all.deb
+Size: 548148
+MD5sum: 9154df8134e08bf1e2e8611635c27133
+SHA1: aff6292917ce4621950037548c577e9ed1c98e6a
+SHA256: 4002610a08e7e3b82fbd212765524706e79ae3fcd8f0a6178856ff24df527885
+Description: NCam-Config for NCam 6.6 or high ~ 1,5MB [DMC-Umbau ohne GP4]
+ ***********************************************************************************************
+ Ncam settings web:
+ Ncam Admin Control: http://ip:8181/ (192.168.x.x or host-xx.org)
+ user: root
+ password: ldteam
+ Important: [CCcam] Change (0-9 and A-F) NodeID (Important to respect all 16 characters).
+ Change extended_cw_api in ncam.conf (Use 1 for ARM/PC (OE2.2), use 2 MPISEL/PPC (OE2.0)).
+ Start ncam with: ncam -b
+ Don't include -s (it's already set internally) or other unnecessary parameters or ncam will stop.
+ Change in ncam.conf max_time, cw_cache_size and cw_cache_memory:
+ max_time                      = 17 // The time that the ECMs are going to be ‎Keep in the cache‎.
+ cw_cache_size                 = 2700 // CW cache count Max storage size (Affects the CPU (don't set a value too high)).
+ cw_cache_memory               = 5 // MBs max. memory used for CW cache size (Affects the RAM, don't set a value too high).
+ ecm_cache_size                = 2700// ECM cache count Max storage size (Affects the CPU (don't set a value too high)).
+ ecm_cache_memory              = 5// MBs max. memory used for ECM cache size (Affects the RAM, don't set a value too high).
+ Config: /var/tuxbox/config
+ SoftCam.Key: /var/tuxbox/config
+ SoftCam.Key Not included!!
+ The emulator is inactive by default.
+ If you have any doubts, you can formulate it at https://www.lonasdigital.com/forums/ncam.1225/
+ ***********************************************************************************************
+
+Package: dmc-conf-oscam
+Version: 20110826-r0
+Architecture: all
+PackageArch: all
+Section: conf
+Priority: optional
+Maintainer: unknown
+HomePage: http://www.streamboard.gmc.to
+Source: http://steamboard.gmc.to/svn/oscam/
+Replaces: gp4-conf-oscam
+Conflicts: gp4-conf-oscam
+Filename: ./cams/dmc-conf-oscam_20110826-r0_all.deb
+Size: 3768
+MD5sum: 807ad64be8cec87348afce8706641103
+SHA1: 59cdc0df874cddd046012348bd6034d0727112b3
+SHA256: 65da0432025b17d156f91e96cac69946e4420a9f8e01da72f9f81a38f34bcacd
+Description: OSCam-Config for OSCam 1.00 or high. Example config. Not work! ~ 60KB [DMC-Umbau ohne GP4]
+
+Package: enigma2-plugin-extensions-dmc-feed
+Version: 1.0
+Section: extra
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Depends: enigma2
+Homepage: https://sourceforge.net/projects/dmc/
+Installed-Size: 5
+Filename: ./core/enigma2-plugin-extensions-dmc-feed_1.0_all.deb
+Size: 2474
+MD5sum: d7cf3285397f8885d7201166183f2ade
+SHA1: 0b1caedc3e5cd45cc1fada67d2b7712abcd7aac1
+SHA256: 31dff64d293e781918baf82cee95b5848d8c9ae20c9958845f4888c0db122cff
+Description: Offizieller DreamMediaCenter (DMC) APT-Update- & Universal-Picon-Feed
+
+Package: enigma2-plugin-extensions-dmc
+Version: 4.16
+Section: extra
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Depends: ffmpeg, python-imaging, python-requests, python-futures, python-beautifulsoup4, sqlite3
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 2976
+Filename: ./core/enigma2-plugin-extensions-dmc_4.16_all.deb
+Size: 1512180
+MD5sum: 77ca045902351e0947ad6e793d9ad067
+SHA1: 4364ade09b9968e20e68b63e5418ce6d09f11c10
+SHA256: 2593aac5d002de48f3430e5e03e1675b90f3f0a45a9a38e917e23da760d31227
+Description: DMC - DreamMultiMediaCenter v4.16 (DMCPanel, GPT-Multiboot, SNP-Picons, Streaming & IPTV)
+
+Package: enigma2-plugin-extensions-gpt-plugin
+Version: 0.3-r14
+Section: base
+Priority: optional
+Maintainer: one4all-hub
+Architecture: arm64
+OE: enigma2
+PackageArch: aarch64
+Depends: enigma2
+Filename: ./core/enigma2-plugin-extensions-gpt-plugin_0.3-r14_arm64.deb
+Size: 69368
+MD5sum: e34d72193817296fc00fdb78e2e29abe
+SHA1: d1035177748f5e6caabb13f0fee104c97089d3f9
+SHA256: ce446b1a7a57b6401cc998a77836f1602a1b02b4bbf14cbb1cb4a54577572322
+Description: GPT Plugin - Multiboot fuer Dreambox One/Two
+ Slot-Verwaltung, Flash und Backup per USB, Bootconfig-Editor und
+ Umschalter fuer das grafische Bootmenue (Original / Modern).
+
+Package: enigma2-plugin-extensions-mediainfo
+Version: 4.0.4
+Architecture: all
+Maintainer: one4all-hub <info@one4all-hub.de>
+Section: base
+Priority: optional
+Depends: enigma2
+Filename: ./core/enigma2-plugin-extensions-mediainfo_4.0.4_all.deb
+Size: 18584
+MD5sum: 538887f792aaad4b829b0e65eac4ff47
+SHA1: 6cb1021a84193efb1daf3e344c0ba788e382caed
+SHA256: f112dbb9d30dffe57f2f0fc309ab5341c0546f7a3d4c43d48633513c0a60737f
+Description: MediaInfo mit Poster und Filminfo aus TMDB
+ Neu: Poster (500x750) und Filminfo (.txt) aus TMDB nach jedem Download.
+ Neu: Schalter fuer Poster und Info im Setup.
+ Neu: tmdbinfo.py erkennt den Filmtitel aus dem Dateinamen.
+ Behoben: Umlaute in der .txt (jetzt UTF-8).
+ Behoben: Laendernamen jetzt auf Deutsch.
+ Behoben: Poster wurde aus der falschen Adresse geladen.
+
+Package: enigma2-skin-dmc-wqhd
+Version: 4.16
+Section: skins
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Depends: enigma2, enigma2-plugin-extensions-channelselectionplus, enigma2-plugin-extensions-eventdatamanager
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 887
+Filename: ./core/enigma2-skin-dmc-wqhd_4.16_all.deb
+Size: 256126
+MD5sum: 4586bfa8e367c98ed8d21da3e067b9ce
+SHA1: 66b98312ea7f9c13fb3a9db4985697482de4ea60
+SHA256: a90b501b3fee695df6105edb103aca4b3c5f674ed51bf2b6013337e8270cf70a
+Description: DMC-Skin Universal WQHD (2560x1440) Skin fuer Dreambox AIO & GP4 Images (301 Screens)
+
+Package: dmc-picon-snp-dunkel-balkan
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 3663
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-balkan_2026.12.20_all.deb
+Size: 3352042
+MD5sum: c353a1799d92645248d698d6a1581204
+SHA1: 485d50955fb0928d8da1e951dbf1fcaf3eb881d9
+SHA256: c01bc605f1f5553db3578c85c52bd92b4ecd34368e3724da7674b3e6c6b6c726
+Description: DMC Universal SNP-Picons [DUNKEL] - Balkan / Ex-Yu  (HR, RS, BA, SI, MK) (Dunkel auf Transparent (fuer helle Skins), 897 Logos / 5124 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-dach
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 26088
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-dach_2026.12.20_all.deb
+Size: 20422882
+MD5sum: e1b9d6ece589f33a67fc9b98f63a9e9a
+SHA1: f25076a8a391acf0e02841643fd88d8a53903551
+SHA256: 429d7f731c6e525eb559c236f1287214fd7bdeeb2cff969abf20f2f2a83ef4f3
+Description: DMC Universal SNP-Picons [DUNKEL] - D-A-CH  (Deutschland, Österreich & Schweiz) (Dunkel auf Transparent (fuer helle Skins), 3130 Logos / 9275 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-es
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 1488
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-es_2026.12.20_all.deb
+Size: 1319686
+MD5sum: cee8b082fa00f992a3a973660d3b755d
+SHA1: 7bbb7ba8c53f81a46ba1bf4424c4089c52a564fb
+SHA256: d7f25dc07625a4d703e0cd7bc862e62e9a4c43c7fa83fa4244cd22ad52eaca2a
+Description: DMC Universal SNP-Picons [DUNKEL] - Spanien  (Movistar+, TDT España & Hispasat) (Dunkel auf Transparent (fuer helle Skins), 379 Logos / 2811 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-fr
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 1639
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-fr_2026.12.20_all.deb
+Size: 1485288
+MD5sum: 045d18b5f9e0fdc7bd80997eb7d8e9f1
+SHA1: 79f88a5314dc89adb4e7b1935496fd8a2dfb85cf
+SHA256: e1b8701e1f771547551cab8762cf0956d01841930da3ff84db05d2119845257f
+Description: DMC Universal SNP-Picons [DUNKEL] - Frankreich  (TNT, Canal+ & Fransat) (Dunkel auf Transparent (fuer helle Skins), 408 Logos / 2336 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-gr
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 6087
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-gr_2026.12.20_all.deb
+Size: 5588924
+MD5sum: 0333de03f77c74f8c27374a9818bd05e
+SHA1: b1b925b76d22b5580526ae160aa08608a8ab1acb
+SHA256: 9a12d3404eae85d5e6becf7603af6359b359b362ccb9cf238bd4e03e8a6bf13b
+Description: DMC Universal SNP-Picons [DUNKEL] - Griechenland & Zypern  (Nova, Cosmote, ERT) (Dunkel auf Transparent (fuer helle Skins), 1450 Logos / 7924 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-it
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 4331
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-it_2026.12.20_all.deb
+Size: 3984930
+MD5sum: edb0e424a444485c6261b3a42917f18f
+SHA1: 41b3685d1f0c4003a41470a6bbef8471a729d07b
+SHA256: 6a2e1126cc0546b0c4f4351e8ba0ae4f100f742bcf79be9978ed567ba8c7ac4e
+Description: DMC Universal SNP-Picons [DUNKEL] - Italien  (RAI, Mediaset, Tivùsat & Sky Italia) (Dunkel auf Transparent (fuer helle Skins), 1039 Logos / 6399 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-nl-be
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 3981
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-nl-be_2026.12.20_all.deb
+Size: 3593536
+MD5sum: c85511ef3677a3240846b22e6a6fb115
+SHA1: cd265ce5772d25e180bd928a579f48a3121c8846
+SHA256: f59e64b7087042050418108c83ea21d1536aa0b52d3258beeaa0760bdc13a6e6
+Description: DMC Universal SNP-Picons [DUNKEL] - Niederlande & Belgien  (Canal Digitaal, Ziggo, TV Vlaanderen) (Dunkel auf Transparent (fuer helle Skins), 1009 Logos / 6767 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-nordic
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 2971
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-nordic_2026.12.20_all.deb
+Size: 2660746
+MD5sum: a52a83a9e7bc3bc7f852d70369444af4
+SHA1: 0c209a157b6c7db505997c0ad3d7525318d85f63
+SHA256: 3defb618689ef52a9099b292653132f3b995b8f077534bab4ec0a63f8a935c2c
+Description: DMC Universal SNP-Picons [DUNKEL] - Skandinavien  (Dänemark, Schweden, Norwegen, Finnland) (Dunkel auf Transparent (fuer helle Skins), 776 Logos / 4698 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-pl
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 3930
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-pl_2026.12.20_all.deb
+Size: 3602782
+MD5sum: 8b9c029a5b8abc4be2cfe5383469c0ff
+SHA1: a435b640fea16fd4c22da16865d658c17579ab5c
+SHA256: 4ac7fd1d73fb9e6a5bff5686c306bab272132577283f7b40654e52ad8047e95c
+Description: DMC Universal SNP-Picons [DUNKEL] - Polen  (Canal+ Polska, Polsat & DVB-T PL) (Dunkel auf Transparent (fuer helle Skins), 942 Logos / 6064 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-tr
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 1718
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-tr_2026.12.20_all.deb
+Size: 1597076
+MD5sum: c027e770967945fa6a6d3dbb298164d3
+SHA1: 212869e153baad27af6d6bf721841a4fd26db5eb
+SHA256: e01d63a036f5f1c4e53c20720deac4d1cd762a5d6e93f49cdd43fb004901da04
+Description: DMC Universal SNP-Picons [DUNKEL] - Türkei  (Türksat 42°E & Türkische Sender) (Dunkel auf Transparent (fuer helle Skins), 390 Logos / 1867 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-dunkel-uk-us
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 2153
+Filename: ./picons/dunkel/dmc-picon-snp-dunkel-uk-us_2026.12.20_all.deb
+Size: 1963020
+MD5sum: ddbff70fc55ef71d192a6ebcc6dcc790
+SHA1: d06b83421bfe31bb5c90f8e317ed7d9b2a563217
+SHA256: 0fca9c5955dfcfcc26cd7ad5057cb3b53a019d2fdaef3dc3902db5fc8617a47a
+Description: DMC Universal SNP-Picons [DUNKEL] - UK, Irland & USA / International (Dunkel auf Transparent (fuer helle Skins), 510 Logos / 3605 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-balkan
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 3659
+Filename: ./picons/hell/dmc-picon-snp-hell-balkan_2026.12.20_all.deb
+Size: 3337932
+MD5sum: b4499eef9dc065dd35f555ccb1f952d8
+SHA1: 4070680117afe7aefd798c7e9f8b626b0db55377
+SHA256: bc4367f6efb3d039787d9d90d9c68430bf467111f88c9c50cc544bcc002093f1
+Description: DMC Universal SNP-Picons [HELL] - Balkan / Ex-Yu  (HR, RS, BA, SI, MK) (Hell auf Transparent (fuer dunkle Skins), 897 Logos / 5124 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-dach
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 25849
+Filename: ./picons/hell/dmc-picon-snp-hell-dach_2026.12.20_all.deb
+Size: 20079686
+MD5sum: 992a07ff11d54dd97e3565e52e6ad8fb
+SHA1: f1ef3d3891f46c60d73907a1d50a17a359589401
+SHA256: b5c87e6b7e1cf4d54240dfb165e45ff901ec0aebf0a24b40cac0d090c881a9f4
+Description: DMC Universal SNP-Picons [HELL] - D-A-CH  (Deutschland, Österreich & Schweiz) (Hell auf Transparent (fuer dunkle Skins), 3134 Logos / 9279 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-es
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 1488
+Filename: ./picons/hell/dmc-picon-snp-hell-es_2026.12.20_all.deb
+Size: 1314776
+MD5sum: ac386000931981288fbdad71d9a0dc3f
+SHA1: bd0b5959146128d248ebc76b5fa6fa5e383065cc
+SHA256: c2a0873c71810daef946d56bfbbbf110b8fbc0a42a4b1eccdba450f50ab0211e
+Description: DMC Universal SNP-Picons [HELL] - Spanien  (Movistar+, TDT España & Hispasat) (Hell auf Transparent (fuer dunkle Skins), 379 Logos / 2811 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-fr
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 1629
+Filename: ./picons/hell/dmc-picon-snp-hell-fr_2026.12.20_all.deb
+Size: 1474622
+MD5sum: caa2c8eeaca1263a3cbcb49faae3cf9e
+SHA1: ee60ff9e1f0035c049137c24194324882e3fbfd6
+SHA256: f45c9537c5da5376ee3a7521c4ba65f065784d309201a8dc14c3c9efa535a0a3
+Description: DMC Universal SNP-Picons [HELL] - Frankreich  (TNT, Canal+ & Fransat) (Hell auf Transparent (fuer dunkle Skins), 408 Logos / 2336 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-gr
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 6096
+Filename: ./picons/hell/dmc-picon-snp-hell-gr_2026.12.20_all.deb
+Size: 5583436
+MD5sum: c6f256b4f062943f6a2a4e0720866792
+SHA1: c7dbce46dbf348f182c7a82ba52c510613130bc9
+SHA256: 59dea106a740c8bf7f57ccc533311fe3fd93a9f2ec5ec482830d79a3fdb3a6c4
+Description: DMC Universal SNP-Picons [HELL] - Griechenland & Zypern  (Nova, Cosmote, ERT) (Hell auf Transparent (fuer dunkle Skins), 1450 Logos / 7924 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-it
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 4340
+Filename: ./picons/hell/dmc-picon-snp-hell-it_2026.12.20_all.deb
+Size: 3985700
+MD5sum: fef7c8523bbbf70d5a590c8c6fac2b7d
+SHA1: 788003290c067f17df7ff75241cae60236d41f1e
+SHA256: 3d9d2e2e68f9796639eb8065e329ed648cb43e375a9719e51d953e603a0895c3
+Description: DMC Universal SNP-Picons [HELL] - Italien  (RAI, Mediaset, Tivùsat & Sky Italia) (Hell auf Transparent (fuer dunkle Skins), 1039 Logos / 6399 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-nl-be
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 3976
+Filename: ./picons/hell/dmc-picon-snp-hell-nl-be_2026.12.20_all.deb
+Size: 3578830
+MD5sum: 74c2490972596bac9c4e764cfc5e3a8e
+SHA1: a5bbccde063c609298c917ab3565d158079f6bd4
+SHA256: c7fd3771443862569e74561911c7a4fbc0ab85e405effdbcfc9abd64934e0996
+Description: DMC Universal SNP-Picons [HELL] - Niederlande & Belgien  (Canal Digitaal, Ziggo, TV Vlaanderen) (Hell auf Transparent (fuer dunkle Skins), 1009 Logos / 6767 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-nordic
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 2981
+Filename: ./picons/hell/dmc-picon-snp-hell-nordic_2026.12.20_all.deb
+Size: 2655264
+MD5sum: 5ae337cfc788dcd24aa7c3c0321953ac
+SHA1: 9ddff11dca1f45c1a23f9332346579208448144e
+SHA256: 433bf35055dafa0464efcd1b061e865fe4030795be76a3a0891ed902dc8f1f4f
+Description: DMC Universal SNP-Picons [HELL] - Skandinavien  (Dänemark, Schweden, Norwegen, Finnland) (Hell auf Transparent (fuer dunkle Skins), 776 Logos / 4698 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-pl
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 3933
+Filename: ./picons/hell/dmc-picon-snp-hell-pl_2026.12.20_all.deb
+Size: 3599620
+MD5sum: 8e80b289ac13d29e85f6a06cd320c18f
+SHA1: 11d5e086bf9299727a30beb9c2ad141244a1a9d8
+SHA256: a1186e110c230177e5f80c2dd3d0a047c8b02825d3b981ee90ddd1de1530c9f3
+Description: DMC Universal SNP-Picons [HELL] - Polen  (Canal+ Polska, Polsat & DVB-T PL) (Hell auf Transparent (fuer dunkle Skins), 942 Logos / 6064 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-tr
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 1719
+Filename: ./picons/hell/dmc-picon-snp-hell-tr_2026.12.20_all.deb
+Size: 1594128
+MD5sum: cf3f5a0792dce3247125fa512b4ff484
+SHA1: 9a81cc27156dd3ce07202b22dc81c076f15d77dc
+SHA256: 4a3ce17dddd3c041c10dd9b5c66fc9d08a4aa583becfd3d3221193691ad454d0
+Description: DMC Universal SNP-Picons [HELL] - Türkei  (Türksat 42°E & Türkische Sender) (Hell auf Transparent (fuer dunkle Skins), 390 Logos / 1867 Sendernamen fuer Sat/Kabel/IPTV)
+
+Package: dmc-picon-snp-hell-uk-us
+Version: 2026.12.20
+Section: picons
+Priority: optional
+Architecture: all
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+Homepage: https://dmc.sourceforge.io
+Installed-Size: 2154
+Filename: ./picons/hell/dmc-picon-snp-hell-uk-us_2026.12.20_all.deb
+Size: 1959066
+MD5sum: 6c7c39e411aa303c90c3884815eb7762
+SHA1: 85438fb28aefb41613c504e9769f02ab399e02dd
+SHA256: bbca22b2e6008e28ac5ddded6985da0cdd99960f583120f6c8cc7782fc0a7196
+Description: DMC Universal SNP-Picons [HELL] - UK, Irland & USA / International (Hell auf Transparent (fuer dunkle Skins), 510 Logos / 3605 Sendernamen fuer Sat/Kabel/IPTV)
+

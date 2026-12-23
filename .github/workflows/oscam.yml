@@ -1,0 +1,132 @@
+name: Oscam bauen und in den Feed legen
+
+# Baut die Oscam-Varianten auf einem GitHub-Runner (aarch64 via Debian stretch Container)
+# und legt die .deb samt aktualisiertem Feed-Index in apt/cams/ ab.
+# Veroeffentlicht wird nur, wenn publish=true (oder Zeitplan/Handstart mit publish).
+
+on:
+  workflow_dispatch:
+    inputs:
+      varianten:
+        description: "Leerzeichen-getrennte Varianten"
+        required: false
+        default: "oscam-2"
+      publish:
+        description: "In den Feed committen (true/false)"
+        required: false
+        default: "false"
+  schedule:
+    - cron: "0 4 * * 1"
+  push:
+    paths:
+      - "oscam_build/**"
+      - ".github/workflows/oscam.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oscam-feed
+  cancel-in-progress: false
+
+env:
+  DEFAULT_VARIANTEN: "oscam-2 oscam-2-ipv6 oscam-2-emu oscam-2-ipv6-emu oscam-smod oscam-smod-ipv6 oscam-1.20 oscam-1.20-ipv6 oscam-modern oscam-cycecplus"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variante:
+          - oscam-2
+          - oscam-2-ipv6
+          - oscam-2-emu
+          - oscam-2-ipv6-emu
+          - oscam-smod
+          - oscam-smod-ipv6
+          - oscam-1.20
+          - oscam-1.20-ipv6
+          - oscam-modern
+          - oscam-cycecplus
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nur gewaehlte Variante
+        id: gate
+        run: |
+          WANT="${{ github.event.inputs.varianten }}"
+          if [ -z "$WANT" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case " $WANT " in
+            *" ${{ matrix.variante }} "*) echo "run=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "run=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Bauen
+        if: steps.gate.outputs.run == 'true'
+        env:
+          VARIANTEN: ${{ matrix.variante }}
+          SRC: ${{ github.workspace }}/.build/oscam
+          BUILD: ${{ github.workspace }}/.build
+          OUT: ${{ github.workspace }}/out
+        run: |
+          mkdir -p out .build
+          sh oscam_build/in_container.sh
+
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          name: deb-${{ matrix.variante }}
+          path: out/*.deb
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: ${{ github.event.inputs.publish == 'true' || github.event_name == 'schedule' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Feed-Index fortschreiben
+        run: |
+          python3 oscam_build/oscam_feed.py sync \
+            --packages oscam_build/feed_ref/Packages \
+            --debs out \
+            --out outfeed \
+            --release oscam_build/feed_ref/Release \
+            --subdir cams
+
+      - name: In den Feed committen
+        run: |
+          git config user.name "dmc-feed-bot"
+          git config user.email "noreply@users.noreply.github.com"
+          mkdir -p apt/cams
+          cp out/*.deb apt/cams/
+          cp outfeed/Packages apt/Packages
+          cp outfeed/Packages.gz apt/Packages.gz
+          cp outfeed/Release apt/Release
+          git add apt
+          if git diff --cached --quiet; then
+            echo "nichts zu committen"
+            exit 0
+          fi
+          git commit -m "Oscam-Neubau $(date -u +%Y-%m-%d) [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feed-index
+          path: |
+            outfeed/Packages
+            outfeed/Packages.gz
+            outfeed/Release
