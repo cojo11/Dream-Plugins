@@ -25,7 +25,7 @@ variant_config() {
     case "$1" in
         oscam-smod)      echo "-E all -D WEBIF_WIKI WITH_SIGNING" ;;
         oscam-smod-ipv6) echo "-E all IPV6SUPPORT -D WEBIF_WIKI WITH_SIGNING" ;;
-        oscam-*-emu)     echo "-E all WITH_EMU -D WEBIF_WIKI WITH_SIGNING" ;;
+        oscam-*-emu)     echo "-E all WITH_EMU -D WEBIF_WIKI WITH_SIGNING WITH_SOFTCAM" ;;
         *-ipv6-emu)      echo "-E all WITH_EMU IPV6SUPPORT -D WEBIF_WIKI WITH_SIGNING" ;;
         *-ipv6)          echo "" ;;
         *)               echo "" ;;
