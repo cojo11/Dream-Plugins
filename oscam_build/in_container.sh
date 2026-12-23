@@ -42,9 +42,6 @@ variant_flags() {
 # Cross-Linker: Bibliotheken der arm64-Pakete liegen unter /usr/lib/aarch64-linux-gnu
 CROSS_PREFIX=aarch64-linux-gnu-
 CROSS_LIBDIR=/usr/lib/aarch64-linux-gnu
-cross_flags() {
-    echo "CROSS=$CROSS_PREFIX LIBUSB_LIB=-L$CROSS_LIBDIR -lusb-1.0 PCSC_LIB=-L$CROSS_LIBDIR -lpcsclite SSL_LIB=-L$CROSS_LIBDIR -lssl LIBCRYPTO_LIB=-L$CROSS_LIBDIR -lcrypto ZLIB_LIB=-L$CROSS_LIBDIR -lz DVBAPI_LIB=-L$CROSS_LIBDIR -ldvbcsa"
-}
 
 deb_version() {
     case "$1" in
@@ -97,7 +94,15 @@ build_one() {
     fi
 
     # shellcheck disable=SC2086
-    if ! make -j"$JOBS" $FLAGS $(cross_flags) LDFLAGS="-Wl,-z,noexecstack" > "/tmp/make-$VAR.log" 2>&1; then
+    if ! make -j"$JOBS" $FLAGS \
+        CROSS="$CROSS_PREFIX" \
+        LIBUSB_LIB="-L$CROSS_LIBDIR -lusb-1.0" \
+        PCSC_LIB="-L$CROSS_LIBDIR -lpcsclite" \
+        SSL_LIB="-L$CROSS_LIBDIR -lssl" \
+        LIBCRYPTO_LIB="-L$CROSS_LIBDIR -lcrypto" \
+        ZLIB_LIB="-L$CROSS_LIBDIR -lz" \
+        DVBAPI_LIB="-L$CROSS_LIBDIR -ldvbcsa" \
+        > "/tmp/make-$VAR.log" 2>&1; then
         echo "FEHLER: make fuer $VAR" >&2
         tail -n 25 "/tmp/make-$VAR.log" >&2
         return 1
