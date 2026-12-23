@@ -43,7 +43,7 @@ variant_flags() {
 CROSS_PREFIX=aarch64-linux-gnu-
 CROSS_LIBDIR=/usr/lib/aarch64-linux-gnu
 cross_flags() {
-    echo "CROSS=$CROSS_PREFIX LIBUSB_LIB=-L$CROSS_LIBDIR\ -lusb-1.0 PCSC_LIB=-L$CROSS_LIBDIR\ -lpcsclite SSL_LIB=-L$CROSS_LIBDIR\ -lssl LIBCRYPTO_LIB=-L$CROSS_LIBDIR\ -lcrypto ZLIB_LIB=-L$CROSS_LIBDIR\ -lz DVBAPI_LIB=-L$CROSS_LIBDIR\ -ldvbcsa"
+    echo "CROSS=$CROSS_PREFIX LIBUSB_LIB=-L$CROSS_LIBDIR -lusb-1.0 PCSC_LIB=-L$CROSS_LIBDIR -lpcsclite SSL_LIB=-L$CROSS_LIBDIR -lssl LIBCRYPTO_LIB=-L$CROSS_LIBDIR -lcrypto ZLIB_LIB=-L$CROSS_LIBDIR -lz DVBAPI_LIB=-L$CROSS_LIBDIR -ldvbcsa"
 }
 
 deb_version() {
