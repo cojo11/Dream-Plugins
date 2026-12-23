@@ -90,7 +90,8 @@ build_one() {
     fi
 
     # shellcheck disable=SC2086
-    if ! make -j"$JOBS" $FLAGS > "/tmp/make-$VAR.log" 2>&1; then
+    # --gc-sections laesst QEMUs ld segfaulten, deshalb ohne diese Optimierung linken.
+    if ! make -j"$JOBS" $FLAGS LDFLAGS="-Wl,-z,noexecstack" > "/tmp/make-$VAR.log" 2>&1; then
         echo "FEHLER: make fuer $VAR" >&2
         tail -n 25 "/tmp/make-$VAR.log" >&2
         return 1
