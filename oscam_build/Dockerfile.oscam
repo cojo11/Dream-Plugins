@@ -1,32 +1,33 @@
-# Build-Umgebung fuer Oscam aarch64 (Dreambox One/Two, OE 2.6)
+# Cross-Build fuer Oscam aarch64 (Dreambox One/Two, OE 2.6)
 #
-# Basis ist arm64v8/debian:stretch, also ein echtes aarch64-System.
-# Auf einem x86-Runner laeuft es ueber QEMU (docker/setup-qemu-action).
-# stretch = glibc 2.24 + libssl1.0-dev, passend zur Box (glibc 2.25, libcrypto.so.1.0.2).
-# Ein bookworm-Build wuerde libcrypto.so.3 und glibc 2.36 verlangen, die es auf der Box nicht gibt.
-FROM arm64v8/debian:stretch
+# x86_64-stretch mit aarch64-Cross-Compiler. Kein QEMU: dessen ld stuerzt beim
+# Linken grosser Binaries mit Signal 11 ab (bei smod und emu belegt).
+# Die arm64-Bibliotheken kommen als :arm64-Pakete dazu, damit gegen glibc 2.24
+# und OpenSSL 1.0.2 gelinkt wird - genau das, was die Box hat.
+FROM debian:stretch
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# stretch ist ins Archiv gewandert, deb.debian.org liefert 404.
 RUN set -eux; \
     printf '%s\n' \
       'deb [check-valid-until=no] http://archive.debian.org/debian stretch main' \
       'deb [check-valid-until=no] http://archive.debian.org/debian-security stretch/updates main' \
       > /etc/apt/sources.list; \
+    dpkg --add-architecture arm64; \
     apt-get -o Acquire::Check-Valid-Until=false update; \
     apt-get install -y --no-install-recommends --allow-unauthenticated \
         build-essential \
         ca-certificates \
         curl \
         git \
-        libssl1.0-dev \
-        libusb-dev \
-        libusb-1.0-0-dev \
-        libpcsclite-dev \
-        zlib1g-dev \
-        libdvbcsa-dev \
-        pkg-config \
+        gcc-aarch64-linux-gnu \
+        binutils-aarch64-linux-gnu \
+        libc6-dev-arm64-cross \
+        libssl1.0-dev:arm64 \
+        libusb-1.0-0-dev:arm64 \
+        libpcsclite-dev:arm64 \
+        libdvbcsa-dev:arm64 \
+        zlib1g-dev:arm64 \
         dpkg-dev \
         fakeroot \
         xz-utils \
