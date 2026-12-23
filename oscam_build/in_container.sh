@@ -1,9 +1,8 @@
 #!/bin/sh
-# Laeuft im Container. Baut die gewuenschten Oscam-Varianten und legt .deb nach /out.
+# Laeuft im Container (aarch64). Baut die gewuenschten Oscam-Varianten und legt .deb nach /out.
 set -eu
 
 VARIANTEN=${VARIANTEN:-"oscam-2"}
-SRC=${SRC:-/build/oscam}
 OUT=${OUT:-/out}
 BUILD=${BUILD:-/build}
 JOBS=$(nproc 2>/dev/null || echo 2)
@@ -11,77 +10,92 @@ JOBS=$(nproc 2>/dev/null || echo 2)
 mkdir -p "$OUT" "$BUILD"
 
 # ---------------------------------------------------------------- Quellen
-if [ ! -d "$SRC/.git" ]; then
-    git clone --depth 1 https://git.streamboard.tv/common/oscam.git "$SRC"
-fi
-cd "$SRC"
-git fetch --depth 1 origin master || true
-git reset --hard FETCH_HEAD 2>/dev/null || git reset --hard origin/master || true
-GITREV=$(git rev-parse --short HEAD)
-GITDATE=$(git log -1 --format=%cd --date=short)
-
-# ---------------------------------------------------------------- Varianten
-# Jede Variante: Name|Make-Flags|Zusatzbinaries|Beschreibung
-variant_flags() {
+# Je Variante: Repo, Bauart (make|config) und Schalter.
+variant_repo() {
     case "$1" in
-        oscam-2)            echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
-        oscam-2-ipv6)       echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1 IPV6SUPPORT=1" ;;
-        oscam-2-emu)        echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
-        oscam-2-ipv6-emu)   echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1 IPV6SUPPORT=1" ;;
-        oscam-smod)         echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
-        oscam-smod-ipv6)    echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1 IPV6SUPPORT=1" ;;
-        oscam-1.20)         echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
-        oscam-1.20-ipv6)    echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1 IPV6SUPPORT=1" ;;
-        oscam-modern)       echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
-        oscam-cycecplus)    echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
-        *)                  echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
+        oscam-smod*)   echo "https://github.com/Schimmelreiter-E2/oscam-smod.git" ;;
+        oscam-*-emu*)  echo "https://github.com/oscam-mirror/oscam-emu.git" ;;
+        *)             echo "https://git.streamboard.tv/common/oscam.git" ;;
     esac
 }
 
-variant_repo() {
-    # Welche Quelle fuer welche Variante
+# Zusatzoptionen fuer config.sh (leer = reines make)
+variant_config() {
     case "$1" in
-        oscam-smod*)      echo "https://github.com/oscam-mirror/oscam-emu.git" ;;
-        oscam-*-emu*)     echo "https://github.com/oscam-mirror/oscam-emu.git" ;;
-        *)                echo "https://git.streamboard.tv/common/oscam.git" ;;
+        oscam-smod)      echo "-E all -D WEBIF_WIKI WITH_SIGNING" ;;
+        oscam-smod-ipv6) echo "-E all IPV6SUPPORT -D WEBIF_WIKI WITH_SIGNING" ;;
+        oscam-*-emu)     echo "-E all WITH_EMU -D WEBIF_WIKI WITH_SIGNING" ;;
+        *-ipv6-emu)      echo "-E all WITH_EMU IPV6SUPPORT -D WEBIF_WIKI WITH_SIGNING" ;;
+        *-ipv6)          echo "" ;;
+        *)               echo "" ;;
+    esac
+}
+
+variant_flags() {
+    case "$1" in
+        *-ipv6*) echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1 IPV6SUPPORT=1" ;;
+        *)       echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
     esac
 }
 
 deb_version() {
     case "$1" in
-        oscam-smod*)      echo "2398-r798" ;;
-        *)                echo "2.26.12-12082" ;;
+        oscam-smod*) echo "2398-r798" ;;
+        *)           echo "2.26.12-12082" ;;
     esac
+}
+
+fetch_repo() {
+    REPO=$1
+    CACHE=$BUILD/src-$(echo "$REPO" | sed -e 's|.*/||' -e 's|\.git$||')
+    if [ ! -d "$CACHE/.git" ]; then
+        rm -rf "$CACHE"
+        git clone --depth 1 "$REPO" "$CACHE"
+    fi
+    cd "$CACHE"
+    git fetch --depth 1 origin master || git fetch --depth 1 origin main || true
+    git reset --hard FETCH_HEAD 2>/dev/null || true
+    echo "$CACHE"
 }
 
 build_one() {
     VAR=$1
-    FLAGS=$(variant_flags "$VAR")
     REPO=$(variant_repo "$VAR")
+    CFG=$(variant_config "$VAR")
+    FLAGS=$(variant_flags "$VAR")
     VER=$(deb_version "$VAR")
     PKG="dmc-cam-$VAR"
 
-    echo "== $PKG  ($FLAGS)"
+    echo "== $PKG  ($REPO)"
+
+    CACHE=$(fetch_repo "$REPO")
+    REV=$(cd "$CACHE" && git rev-parse --short HEAD)
+    REVDATE=$(cd "$CACHE" && git log -1 --format=%cd --date=short)
 
     WORK=$BUILD/$VAR
     rm -rf "$WORK"
-    if [ ! -d $BUILD/src-cache/.git ]; then
-        mkdir -p $BUILD/src-cache
-        git clone --depth 1 "$REPO" $BUILD/src-cache
-    fi
-    cd $BUILD/src-cache
-    git fetch --depth 1 origin master || true
-    git reset --hard FETCH_HEAD 2>/dev/null || true
-    REV=$(git rev-parse --short HEAD)
-    cp -a $BUILD/src-cache "$WORK"
+    cp -a "$CACHE" "$WORK"
     cd "$WORK"
     make clean >/dev/null 2>&1 || true
-    if ! make -j"$JOBS" $FLAGS > /tmp/make-$VAR.log 2>&1; then
+
+    if [ -n "$CFG" ]; then
+        echo "   config.sh $CFG"
+        # shellcheck disable=SC2086
+        if ! ./config.sh $CFG > "/tmp/cfg-$VAR.log" 2>&1; then
+            echo "FEHLER: config.sh fuer $VAR" >&2
+            tail -n 20 "/tmp/cfg-$VAR.log" >&2
+            return 1
+        fi
+    fi
+
+    # shellcheck disable=SC2086
+    if ! make -j"$JOBS" $FLAGS > "/tmp/make-$VAR.log" 2>&1; then
         echo "FEHLER: make fuer $VAR" >&2
-        tail -n 25 /tmp/make-$VAR.log >&2
+        tail -n 25 "/tmp/make-$VAR.log" >&2
         return 1
     fi
-    tail -n 3 /tmp/make-$VAR.log
+    tail -n 3 "/tmp/make-$VAR.log"
+
     BIN=""
     if [ -x "$WORK/oscam" ]; then
         BIN="$WORK/oscam"
@@ -99,9 +113,10 @@ build_one() {
     ROOT=$BUILD/root-$VAR
     rm -rf "$ROOT"
     mkdir -p "$ROOT/usr/bin" "$ROOT/DEBIAN"
-    cp "$BIN" "$ROOT/usr/bin/oscam_${VAR#oscam-}"
-    chmod 755 "$ROOT/usr/bin/oscam_${VAR#oscam-}"
-    strip "$ROOT/usr/bin/oscam_${VAR#oscam-}" 2>/dev/null || true
+    BINNAME="oscam_${VAR#oscam-}"
+    cp "$BIN" "$ROOT/usr/bin/$BINNAME"
+    chmod 755 "$ROOT/usr/bin/$BINNAME"
+    strip "$ROOT/usr/bin/$BINNAME" 2>/dev/null || true
 
     case "$BUILTVER" in
         ""|*"@"*) : ;;
@@ -121,7 +136,7 @@ Source: $REPO
 HomePage: https://sourceforge.net/projects/dmc/
 Installed-Size: $SIZE
 Description: Oscam $VAR ($VER, GIT $REV) fuer Dreambox One/Two, ohne GP4
- Aus dem Oscam-Quellstand $REV vom $GITDATE gebaut, aarch64, OE 2.6.
+ Aus dem Oscam-Quellstand $REV vom $REVDATE gebaut, aarch64, OE 2.6.
  Keine Konfiguration enthalten.
 EOF
 
@@ -145,4 +160,4 @@ if [ "$FAILED" -ne 0 ]; then
     exit 1
 fi
 
-echo "== fertig, Quelle $GITREV vom $GITDATE"
+echo "== fertig"
