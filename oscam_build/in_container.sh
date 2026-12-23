@@ -97,7 +97,7 @@ build_one() {
     fi
 
     # shellcheck disable=SC2086
-    if ! make -j"$JOBS" $FLAGS $(cross_flags) > "/tmp/make-$VAR.log" 2>&1; then
+    if ! make -j"$JOBS" $FLAGS $(cross_flags) LDFLAGS="-Wl,-z,noexecstack" > "/tmp/make-$VAR.log" 2>&1; then
         echo "FEHLER: make fuer $VAR" >&2
         tail -n 25 "/tmp/make-$VAR.log" >&2
         return 1
