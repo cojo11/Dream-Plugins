@@ -18,17 +18,13 @@ on:
         default: "false"
   schedule:
     - cron: "0 4 * * 1"
-  push:
-    paths:
-      - "oscam_build/**"
-      - ".github/workflows/oscam.yml"
 
 permissions:
   contents: write
 
 concurrency:
-  group: oscam-feed
-  cancel-in-progress: false
+  group: oscam-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
