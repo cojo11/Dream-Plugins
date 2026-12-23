@@ -1,14 +1,15 @@
 name: Oscam bauen und in den Feed legen
 
-# Baut die Oscam-Varianten auf einem GitHub-Runner (aarch64 via Debian stretch Container)
-# und legt die .deb samt aktualisiertem Feed-Index in apt/cams/ ab.
-# Veroeffentlicht wird nur, wenn publish=true (oder Zeitplan/Handstart mit publish).
+# Baut die Oscam-Varianten als echte aarch64-Pakete: arm64v8/debian:stretch im
+# Container, auf dem x86-Runner ueber QEMU. stretch liefert glibc 2.24 und
+# libssl1.0-dev, passend zur Box (glibc 2.25, libcrypto.so.1.0.2).
+# Veroeffentlicht wird nur bei publish=true oder im Zeitplan.
 
 on:
   workflow_dispatch:
     inputs:
       varianten:
-        description: "Leerzeichen-getrennte Varianten"
+        description: "Leerzeichen-getrennte Varianten (leer = alle)"
         required: false
         default: "oscam-2"
       publish:
@@ -28,9 +29,6 @@ permissions:
 concurrency:
   group: oscam-feed
   cancel-in-progress: false
-
-env:
-  DEFAULT_VARIANTEN: "oscam-2 oscam-2-ipv6 oscam-2-emu oscam-2-ipv6-emu oscam-smod oscam-smod-ipv6 oscam-1.20 oscam-1.20-ipv6 oscam-modern oscam-cycecplus"
 
 jobs:
   build:
@@ -65,16 +63,36 @@ jobs:
             *) echo "run=false" >> "$GITHUB_OUTPUT" ;;
           esac
 
+      - name: QEMU fuer arm64
+        if: steps.gate.outputs.run == 'true'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build-Image
+        if: steps.gate.outputs.run == 'true'
+        run: docker build -t dmc-oscam-build:stretch -f oscam_build/Dockerfile.oscam oscam_build
+
       - name: Bauen
         if: steps.gate.outputs.run == 'true'
         env:
           VARIANTEN: ${{ matrix.variante }}
-          SRC: ${{ github.workspace }}/.build/oscam
-          BUILD: ${{ github.workspace }}/.build
-          OUT: ${{ github.workspace }}/out
         run: |
-          mkdir -p out .build
-          sh oscam_build/in_container.sh
+          mkdir -p out
+          docker run --rm \
+            -v "$PWD/out:/out" \
+            -e VARIANTEN="$VARIANTEN" \
+            dmc-oscam-build:stretch
+
+      - name: Pruefen
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          ls -l out
+          for f in out/*.deb; do
+            echo "== $f"
+            dpkg-deb -I "$f" | sed -n '1,12p'
+            dpkg-deb -c "$f"
+          done
 
       - uses: actions/upload-artifact@v4
         if: steps.gate.outputs.run == 'true'
