@@ -133,7 +133,9 @@ jobs:
           cp outfeed/Packages apt/Packages
           cp outfeed/Packages.gz apt/Packages.gz
           cp outfeed/Release apt/Release
-          git add apt
+          cp outfeed/Packages oscam_build/feed_ref/Packages
+          cp outfeed/Release oscam_build/feed_ref/Release
+          git add apt oscam_build/feed_ref
           if git diff --cached --quiet; then
             echo "nichts zu committen"
             exit 0
