@@ -1,0 +1,114 @@
+name: Feed woechentlich abgleichen und hochladen
+
+# Prueft alle Feeds auf neue oder geaenderte .deb und laedt nur die Differenz
+# zu SourceForge. Laeuft jeden Montag; manuell mit Schalter "nur pruefen".
+#
+# Secrets im Repo:
+#   SF_USER, SF_PASS   SourceForge-Zugang (Pflicht)
+#   SF_HOST, SF_PATH   optional, Standard frs.sourceforge.net / /home/frs/project/dmc
+
+on:
+  workflow_dispatch:
+    inputs:
+      nur_pruefen:
+        description: "Nur trocken pruefen, nichts hochladen"
+        type: boolean
+        default: false
+      nur_feed:
+        description: "Nur diese Feeds, Komma getrennt (leer = alle)"
+        type: string
+        default: ""
+  schedule:
+    - cron: "30 3 * * 1"
+
+concurrency:
+  group: feed-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Repo holen
+        uses: actions/checkout@v4
+
+      - name: Python bereitstellen
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: paramiko installieren
+        run: python -m pip install --quiet paramiko
+
+      - name: Arbeitsordner vorbereiten
+        run: |
+          mkdir -p feed
+          cp feed_sync.py feed/feed_sync.py
+          cp upload_feed.py feed/upload_feed.py
+
+      - name: Abgleich trocken
+        working-directory: feed
+        run: |
+          if [ -n "${{ inputs.nur_feed }}" ]; then
+            python feed_sync.py --dry-run --only "${{ inputs.nur_feed }}"
+          else
+            python feed_sync.py --dry-run
+          fi
+
+      - name: Nachladen und Index schreiben
+        if: ${{ inputs.nur_pruefen != true }}
+        working-directory: feed
+        run: |
+          if [ -n "${{ inputs.nur_feed }}" ]; then
+            python feed_sync.py --sync --only "${{ inputs.nur_feed }}"
+          else
+            python feed_sync.py --sync
+          fi
+
+      - name: Bestand zeigen
+        if: ${{ inputs.nur_pruefen != true }}
+        working-directory: feed
+        run: |
+          du -sh mediaportal GP4 BluePanel 2>/dev/null || true
+          for d in mediaportal GP4/aarch64 GP4/aio GP4/one GP4/two GP4/all GP4/allcodes \
+                   GP4/extraPluginsAArch64 GP4/comm-aarch64-aio \
+                   BluePanel/opendreambox_2.6_aio_aarch64 BluePanel/opendreambox_2.6_aio_all \
+                   BluePanel/opendreambox_2.6_dreamone BluePanel/opendreambox_2.6_dreamtwo; do
+            if [ -f "$d/Packages" ]; then
+              echo "$d: $(grep -c '^Package:' "$d/Packages") Pakete, $(ls "$d" | wc -l) Dateien"
+            fi
+          done
+
+      - name: Zu SourceForge hochladen
+        if: ${{ inputs.nur_pruefen != true }}
+        working-directory: feed
+        env:
+          SF_USER: ${{ secrets.SF_USER }}
+          SF_PASS: ${{ secrets.SF_PASS }}
+          SF_HOST: ${{ secrets.SF_HOST }}
+          SF_PATH: ${{ secrets.SF_PATH }}
+        run: |
+          if [ -n "${{ inputs.nur_feed }}" ]; then
+            python upload_feed.py --upload --only "${{ inputs.nur_feed }}"
+          else
+            python upload_feed.py --upload
+          fi
+
+      - name: Indizes als Artefakt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: feed-indizes
+          path: |
+            feed/*/Packages
+            feed/*/Packages.gz
+            feed/GP4/*/Packages
+            feed/GP4/*/Packages.gz
+            feed/BluePanel/*/Packages
+            feed/BluePanel/*/Packages.gz
+          retention-days: 30
+          if-no-files-found: warn
