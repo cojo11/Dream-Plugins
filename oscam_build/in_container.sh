@@ -76,7 +76,12 @@ build_one() {
     cp -a $BUILD/src-cache "$WORK"
     cd "$WORK"
     make clean >/dev/null 2>&1 || true
-    make -j"$JOBS" $FLAGS 2>&1 | tail -n 5
+    if ! make -j"$JOBS" $FLAGS > /tmp/make-$VAR.log 2>&1; then
+        echo "FEHLER: make fuer $VAR" >&2
+        tail -n 25 /tmp/make-$VAR.log >&2
+        return 1
+    fi
+    tail -n 3 /tmp/make-$VAR.log
     if [ ! -x "$WORK/oscam" ]; then
         echo "FEHLER: $VAR wurde nicht gebaut" >&2
         return 1
@@ -116,8 +121,14 @@ EOF
     echo "   -> $(basename "$OUT/${PKG}_${VER}_arm64.deb")  $(stat -c%s "$OUT/${PKG}_${VER}_arm64.deb") Bytes"
 }
 
+FAILED=0
 for v in $VARIANTEN; do
-    build_one "$v" || echo "uebersprungen: $v" >&2
+    build_one "$v" || { echo "uebersprungen: $v" >&2; FAILED=1; }
 done
+
+if [ "$FAILED" -ne 0 ]; then
+    echo "== mindestens eine Variante fehlgeschlagen" >&2
+    exit 1
+fi
 
 echo "== fertig, Quelle $GITREV vom $GITDATE"
