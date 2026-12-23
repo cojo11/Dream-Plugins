@@ -5,7 +5,8 @@ set -eu
 VARIANTEN=${VARIANTEN:-"oscam-2"}
 OUT=${OUT:-/out}
 BUILD=${BUILD:-/build}
-JOBS=$(nproc 2>/dev/null || echo 2)
+# QEMU-emuliertes ld segfaultet bei parallelem Linken, deshalb standardmaessig 1 Job.
+JOBS=${JOBS:-1}
 
 mkdir -p "$OUT" "$BUILD"
 
