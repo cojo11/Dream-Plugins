@@ -119,44 +119,42 @@ Description: Version: 2.26.12-12082-802 GIT: 3b9e8dc7 (Standard WebIf+ipv6+emu) 
  Version: 2.26.12-12082-802 GIT: 3b9e8dc7 (Standard WebIf+ipv6+emu) with Stream Relay. No Config included!
 
 Package: dmc-cam-oscam-2-ipv6
-Version: 2.26.12-12082
+Version: 2.26.12-12091
 Architecture: arm64
 PackageArch: aarch64
 Section: cam
 Priority: optional
-Maintainer: Streamboard, lpm11 <lpm11@lpm11>, tem_invictus, fegol, icb, loka, kitte888, youtube18, WXbet and many more
-Replaces: dmc-cam-oscam-icam-ipv6, dmc-cam-oscam-icam-streamrelay-ipv6, dmc-cam-oscam-icam-streamrelay-libdvbcsa-ipv6, dmc-cam-oscam-1.30-ipv6, dmc-cam-oscam-2, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2-ipv6
-Conflicts: dmc-cam-oscam-icam-ipv6, dmc-cam-oscam-icam-streamrelay-ipv6, dmc-cam-oscam-icam-streamrelay-libdvbcsa-ipv6, dmc-cam-oscam-1.30-ipv6, dmc-cam-oscam-2, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2-ipv6
-HomePage: http://www.i-have-a-dreambox.com
-Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libssl1.0.2 (>= 1.0.2n), gstreamer1.0-libav (>= 1.10.4-r2.0)
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+HomePage: https://sourceforge.net/projects/dmc/
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libssl1.0.2 (>= 1.0.2n)
 Source: https://git.streamboard.tv/common/oscam.git
-Filename: ./cams/dmc-cam-oscam-2-ipv6_2.26.12-12082_arm64.deb
-Size: 865658
-MD5sum: e20d25a2d48eaea3a61c4fe71a73f680
-SHA1: fe6cf1a0f2c10fc73d16e321fd57339eda4e957f
-SHA256: ea8f0083acb22d347817ee0a9275a8691f4690296075d38d8ee3589c48ff4bb3
-Description: Version: 2.26.12-12082 GIT: 3b9e8dc7 (Standard WebIf+ipv6) ~ 892KB [DMC-Umbau ohne GP4]
- Version: 2.26.12-12082 GIT: 3b9e8dc7 (Standard WebIf+ipv6) . No Config included!
+Filename: ./cams/dmc-cam-oscam-2-ipv6_2.26.12-12091_arm64.deb
+Size: 601678
+MD5sum: d4906affe71f617d204007d566bfcb41
+SHA1: 5c1175ed4c4765945c462b65217d4abf0a2be3b1
+SHA256: b54979f86f7eb416a4fe842ea000c7eb42853f89391366ee39cd807e4c62860f
+Description: Oscam oscam-2-ipv6 (2.26.12-12091, GIT e0deb59) fuer Dreambox One/Two, ohne GP4
+ Aus dem Oscam-Quellstand e0deb59 vom 2026-12-23 gebaut, aarch64, OE 2.6.
+ Keine Konfiguration enthalten.
 
 Package: dmc-cam-oscam-2
-Version: 2.26.12-12082
+Version: 2.26.12-12091
 Architecture: arm64
 PackageArch: aarch64
 Section: cam
 Priority: optional
-Maintainer: Streamboard, lpm11 <lpm11@lpm11>, tem_invictus, fegol, icb, loka, kitte888, youtube18, WXbet and many more
-Replaces: dmc-cam-oscam-icam, dmc-cam-oscam-icam-streamrelay, dmc-cam-oscam-icam-streamrelay-libdvbcsa, dmc-cam-oscam-1.30, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2
-Conflicts: dmc-cam-oscam-icam, dmc-cam-oscam-icam-streamrelay, dmc-cam-oscam-icam-streamrelay-libdvbcsa, dmc-cam-oscam-1.30, dmc-cam-oscam-2-emu, dmc-cam-oscam-2-ipv6, dmc-cam-oscam-2-ipv6-emu, gp4-cam-oscam-2
-HomePage: http://www.i-have-a-dreambox.com
-Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libssl1.0.2 (>= 1.0.2n), gstreamer1.0-libav (>= 1.10.4-r2.0)
+Maintainer: cojo11 <https://sourceforge.net/projects/dmc/>
+HomePage: https://sourceforge.net/projects/dmc/
+Depends: enigma2 (>=4.4), libusb-1.0-0 (>= 1.0.21), libcrypto1.0.2 (>= 1.0.2n), libssl1.0.2 (>= 1.0.2n)
 Source: https://git.streamboard.tv/common/oscam.git
-Filename: ./cams/dmc-cam-oscam-2_2.26.12-12082_arm64.deb
-Size: 864288
-MD5sum: 624efc249b93bd0f56cfecaad7c37ae4
-SHA1: 462e25b989d837a7c463dabe4b762d94daec812a
-SHA256: 5fc681144f3221c265c3ba13f43801b273da64298e8a737b82d367454b326298
-Description: Version: 2.26.12-12082 GIT: 3b9e8dc7 (Standard WebIf) ~ 888KB [DMC-Umbau ohne GP4]
- Version: 2.26.12-12082 GIT: 3b9e8dc7 (Standard WebIf) with Stream Relay. No Config included!
+Filename: ./cams/dmc-cam-oscam-2_2.26.12-12091_arm64.deb
+Size: 600454
+MD5sum: 1cc18f0c57a2d9c86039eb393d0aea22
+SHA1: 50a4aed1f5085d783706507e3ebba27b8bab0578
+SHA256: 297d2c96a5c29e555bb7006fced5a2bd40a580b3f7120db426405351aaebc82e
+Description: Oscam oscam-2 (2.26.12-12091, GIT e0deb59) fuer Dreambox One/Two, ohne GP4
+ Aus dem Oscam-Quellstand e0deb59 vom 2026-12-23 gebaut, aarch64, OE 2.6.
+ Keine Konfiguration enthalten.
 
 Package: dmc-cam-oscam-cycecplus
 Version: 11991-efe064ec

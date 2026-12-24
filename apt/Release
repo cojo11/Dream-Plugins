@@ -1,0 +1,13 @@
+Origin: DreamMediaCenter
+Label: DreamMediaCenter Official Feed
+Suite: dreamos-oe26
+Codename: pyro
+Date: Thu, 24 Dec 2026 04:29:13 UTC
+Architectures: arm64 aarch64 all dreambox
+Description: Official DreamMediaCenter (DMC) APT & Universal SNP-Picon Repository
+MD5Sum:
+ 69e4bcf13b4af9df5356733140e4d5b2 31112 Packages
+ dccd208a9d3aa2b92be3dc058b18028e 8209 Packages.gz
+SHA256:
+ dda572154355dda6776b655a9c19501c90edec808fc2de9b1f10dc6e1165807f 31112 Packages
+ 99b8d9660ef01c6d4bc1bff2d1878d5ae63f9f56b7fcdcd5eeeee068ffe08f71 8209 Packages.gz
