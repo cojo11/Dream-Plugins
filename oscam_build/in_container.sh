@@ -36,8 +36,8 @@ variant_config() {
 
 variant_flags() {
     case "$1" in
-        *-ipv6*) echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1 IPV6SUPPORT=1" ;;
-        *)       echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1" ;;
+        *-ipv6*) echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1 USE_LIBDVBCSA=1 IPV6SUPPORT=1" ;;
+        *)       echo "USE_LIBUSB=1 USE_PCSC=1 USE_SSL=1 USE_LIBDVBCSA=1" ;;
     esac
 }
 
@@ -104,6 +104,7 @@ build_one() {
         LIBCRYPTO_LIB="-L$CROSS_LIBDIR -lcrypto" \
         ZLIB_LIB="-L$CROSS_LIBDIR -lz" \
         DVBAPI_LIB="-L$CROSS_LIBDIR -ldvbcsa" \
+        LIBDVBCSA_LIB="$CROSS_LIBDIR/libdvbcsa.a" \
         EXTRA_LDFLAGS="-Wl,--no-gc-sections" \
         > "/tmp/make-$VAR.log" 2>&1; then
         echo "FEHLER: make fuer $VAR" >&2
