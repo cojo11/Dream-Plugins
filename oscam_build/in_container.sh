@@ -27,6 +27,8 @@ variant_config() {
         oscam-smod-ipv6) echo "-E all IPV6SUPPORT -D WEBIF_WIKI WITH_SIGNING" ;;
         oscam-*-emu)     echo "-E all WITH_EMU -D WEBIF_WIKI WITH_SIGNING WITH_SOFTCAM" ;;
         *-ipv6-emu)      echo "-E all WITH_EMU IPV6SUPPORT -D WEBIF_WIKI WITH_SIGNING" ;;
+        oscam-2-ipv6)    echo "-E MODULE_STREAMRELAY IPV6SUPPORT" ;;
+        oscam-2)         echo "-E MODULE_STREAMRELAY" ;;
         *-ipv6)          echo "" ;;
         *)               echo "" ;;
     esac
