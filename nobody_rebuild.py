@@ -35,7 +35,7 @@ import urllib.request
 FEED = "https://apt.fury.io/nobody/"
 UA = "Debian APT-HTTP/1.3"
 HERE = os.path.dirname(os.path.abspath(__file__))
-STATE = os.path.join(HERE, "nobody_state.json")
+# Kein Zustand auf der Platte: der Index in Cloudflare ist der Zustand.
 OUTDIR = os.path.join(HERE, "dmc", "nobody")
 SUFFIX = "-dmc1"
 SECRET = os.path.join(HERE, "r2_secret.txt")
