@@ -333,6 +333,35 @@ def r2_client():
 
 # ---------------------------------------------------------------- main
 
+def hat_gp4(paket, block):
+    """Pakete, die nach dem Entfernen von geminicamswitch noch GP4/Gemini in den
+    Abhaengigkeiten haben, bleiben draussen. Der Name allein zaehlt nicht -
+    im Nobody-Feed heissen alle gp4-cam-*."""
+    for zeile in block.split("\n"):
+        if zeile.split(":", 1)[0] in ("Depends", "Pre-Depends", "Recommends"):
+            rest = re.sub(r"\s*%s\s*\([^)]*\)\s*,?" % DROP_DEP, "", zeile, flags=re.I)
+            rest = re.sub(r"\s*%s\s*,?" % DROP_DEP, "", rest, flags=re.I)
+            if re.search(r"gp4|gemini", rest, re.I):
+                return True
+    return False
+
+
+def index_von_r2(s3, bucket):
+    """Den vorhandenen Index aus dem Bucket holen - er ist der Zustand."""
+    try:
+        roh = s3.get_object(Bucket=bucket, Key="dmc/nobody/Packages")["Body"].read()
+    except Exception:
+        return {}
+    alt = {}
+    for b in roh.decode("utf-8", "replace").split("\n\n"):
+        mo = re.search(r"^Package: (.+)$", b, re.M)
+        if not mo:
+            continue
+        mv = re.search(r"^Version: (.+)$", b, re.M)
+        alt[mo.group(1).strip()] = (mv.group(1).strip() if mv else "", b.strip("\n"))
+    return alt
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -346,26 +375,34 @@ def main():
     best = neueste(bloecke)
     print("Nobody-Index: %d Bloecke, %d Oscam-Namen" % (len(bloecke), len(best)))
 
-    zustand = {}
-    if os.path.isfile(STATE):
-        try:
-            zustand = json.load(io.open(STATE, encoding="utf-8"))
-        except Exception:
-            zustand = {}
+    s3, bucket = r2_client()
+    alt = index_von_r2(s3, bucket)
+    print("Cloudflare-Index: %d Pakete" % len(alt))
 
     nur = [x.strip() for x in a.only.split(",") if x.strip()]
     arbeit = []
+    gleich = 0
+    gesperrt = 0
     for pk in sorted(best):
         if nur and pk not in nur:
             continue
         vr, fn, blk = best[pk]
-        if zustand.get(pk) == vr:
+        if hat_gp4(pk, blk):
+            print("   gesperrt %-34s GP4/Gemini im Paket" % pk)
+            gesperrt += 1
+            continue
+        # schon im Bucket und dieselbe Upstream-Version -> nicht anfassen
+        if pk in alt and alt[pk][0] == vr + SUFFIX:
+            gleich += 1
             continue
         arbeit.append((pk, vr, fn, blk))
-    print("zu tun: %d von %d" % (len(arbeit), len(best)))
+    print("unveraendert: %d, gesperrt: %d, zu tun: %d von %d" % (gleich, gesperrt, len(arbeit), len(best)))
     for pk, vr, fn, _ in arbeit:
         print("   %-34s %s" % (pk, vr))
-    if not arbeit or a.dry_run:
+    if not arbeit:
+        print("nichts zu tun")
+        return 0
+    if a.dry_run:
         return 0
 
     os.makedirs(OUTDIR, exist_ok=True)
@@ -388,28 +425,19 @@ def main():
         sha = hashlib.sha256(deb).hexdigest()
         print("   gebaut %s  %d B  md5 %s  (%s)" % (name, len(deb), md5, unit))
         neue_bloecke.append(block_schreiben(pk, vr, name, len(deb), md5, sha, blk))
-        zustand[pk] = vr
 
-    # Vorhandene Bloecke behalten, nur die neu gebauten ersetzen.
-    alt = {}
-    alt_pfad = os.path.join(OUTDIR, "Packages")
-    if os.path.isfile(alt_pfad):
-        with open(alt_pfad, "rb") as f:
-            for b in f.read().decode("utf-8", "replace").split("\n\n"):
-                mo = re.search(r"^Package: (.+)$", b, re.M)
-                if mo:
-                    alt[mo.group(1).strip()] = b.strip("\n")
+    # Vorhandene Bloecke aus dem Bucket behalten, nur die neu gebauten ersetzen.
     for b in neue_bloecke:
         mo = re.search(r"^Package: (.+)$", b, re.M)
-        alt[mo.group(1).strip()] = b.strip("\n")
-    txt = ("\n\n".join(alt[k] for k in sorted(alt)) + "\n\n").encode("utf-8")
+        mv = re.search(r"^Version: (.+)$", b, re.M)
+        alt[mo.group(1).strip()] = (mv.group(1).strip() if mv else "", b.strip("\n"))
+    txt = ("\n\n".join(alt[k][1] for k in sorted(alt)) + "\n\n").encode("utf-8")
     with open(os.path.join(OUTDIR, "Packages"), "wb") as f:
         f.write(txt)
     with open(os.path.join(OUTDIR, "Packages.gz"), "wb") as f:
         f.write(gzip.compress(txt, mtime=0))
     release_schreiben(os.path.join(OUTDIR, "Release"), txt)
 
-    s3, bucket = r2_client()
     for f in sorted(os.listdir(OUTDIR)):
         p = os.path.join(OUTDIR, f)
         if not os.path.isfile(p):
@@ -417,8 +445,6 @@ def main():
         s3.upload_file(p, bucket, "dmc/nobody/" + f)
         print("R2: dmc/nobody/%s  %d B" % (f, os.path.getsize(p)))
 
-    with io.open(STATE, "w", encoding="utf-8", newline="\n") as f:
-        f.write(json.dumps(zustand, indent=1, sort_keys=True) + "\n")
     print("fertig: %d Pakete" % len(neue_bloecke))
     return 0
 
