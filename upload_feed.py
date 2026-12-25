@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""upload_feed.py - laedt den lokalen Feed-Stand per SFTP zu SourceForge.
+"""upload_feed.py - laedt den lokalen Feed-Stand zu Cloudflare R2.
 
 Zugang kommt aus der Umgebung, nie aus der Datei:
-    SF_USER   SourceForge-Benutzer (z.B. cojo11)
-    SF_PASS   Passwort
-    SF_HOST   Standard frs.sourceforge.net
-    SF_PATH   Standard /home/frs/project/dmc
+    R2_ACCOUNT   Account-ID
+    R2_BUCKET    Bucket, z.B. dreambox
+    R2_KEY       Access Key
+    R2_SECRET    Secret
 
 Aufrufe:
     python upload_feed.py --dry-run
@@ -19,16 +19,15 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-SECRET_FILE = os.path.join(ROOT, "sf_secret.txt")
+SECRET_FILE = os.path.join(ROOT, "r2_secret.txt")
 
 
 def load_secret():
-    """Liest SF_USER/SF_PASS aus der Umgebung oder aus sf_secret.txt."""
-    user = os.environ.get("SF_USER", "")
-    pw = os.environ.get("SF_PASS", "")
-    host = os.environ.get("SF_HOST", "")
-    base = os.environ.get("SF_PATH", "")
-    if (not user or not pw) and os.path.isfile(SECRET_FILE):
+    """Liest R2_* aus der Umgebung oder aus r2_secret.txt."""
+    werte = {"R2_ACCOUNT": "", "R2_BUCKET": "", "R2_KEY": "", "R2_SECRET": ""}
+    for k in werte:
+        werte[k] = os.environ.get(k, "")
+    if not all(werte.values()) and os.path.isfile(SECRET_FILE):
         for ln in open(SECRET_FILE, encoding="utf-8", errors="replace"):
             ln = ln.strip()
             if not ln or ln.startswith("#") or "=" not in ln:
@@ -36,17 +35,21 @@ def load_secret():
             k, v = ln.split("=", 1)
             k = k.strip().upper()
             v = v.strip()
-            if k == "SF_USER" and not user:
-                user = v
-            elif k == "SF_PASS" and not pw:
-                pw = v
-            elif k == "SF_HOST" and not host:
-                host = v
-            elif k == "SF_PATH" and not base:
-                base = v
-    return (user, pw, host or "frs.sourceforge.net", base or "/home/frs/project/dmc")
+            if k in werte and not werte[k]:
+                werte[k] = v
+    return werte
 
-# lokaler Unterordner -> Zielordner auf SourceForge
+
+def client(werte):
+    import boto3
+    from botocore.config import Config
+    return boto3.client("s3",
+                        endpoint_url="https://%s.r2.cloudflarestorage.com" % werte["R2_ACCOUNT"],
+                        aws_access_key_id=werte["R2_KEY"],
+                        aws_secret_access_key=werte["R2_SECRET"],
+                        config=Config(signature_version="s3v4"), region_name="auto")
+
+# lokaler Unterordner -> Zielordner im Bucket
 MAP = [
     ("mediaportal", "mediaportal"),
     ("GP4/aarch64", "GP4/aarch64"),
@@ -103,42 +106,33 @@ def main():
             print("   ... %d weitere" % (len(jobs) - 20))
         return 0
 
-    user, pw, host, base = load_secret()
-    if not user or not pw or pw.startswith("HIER"):
-        print("SF_USER und SF_PASS fehlen (Umgebung oder sf_secret.txt)")
+    werte = load_secret()
+    fehlt = [k for k in ("R2_ACCOUNT", "R2_BUCKET", "R2_KEY", "R2_SECRET") if not werte.get(k)]
+    if fehlt:
+        print("R2-Zugang fehlt: %s (Umgebung oder r2_secret.txt)" % ", ".join(fehlt))
         return 2
+    s3 = client(werte)
+    bucket = werte["R2_BUCKET"]
 
-    import paramiko
-    cl = paramiko.SSHClient()
-    cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    cl.connect(host, username=user, password=pw, timeout=45)
-    sf = cl.open_sftp()
-
-    def ensure(path):
-        cur = ""
-        for part in path.strip("/").split("/"):
-            cur += "/" + part
-            try:
-                sf.stat(cur)
-            except IOError:
-                sf.mkdir(cur)
+    # vorhandene Groessen einmal einlesen, dann je Datei vergleichen
+    vorhanden = {}
+    if a.skip_existing:
+        pag = s3.get_paginator("list_objects_v2")
+        for seite in pag.paginate(Bucket=bucket):
+            for o in seite.get("Contents", []):
+                vorhanden[o["Key"]] = o["Size"]
+        print("im Bucket: %d Objekte" % len(vorhanden))
 
     done = 0
     skipped = 0
     failed = 0
     t0 = time.time()
     for i, (p, r, s) in enumerate(jobs, 1):
-        target = base + "/" + r
-        ensure(os.path.dirname(target))
-        if a.skip_existing:
-            try:
-                if sf.stat(target).st_size == s:
-                    skipped += 1
-                    continue
-            except IOError:
-                pass
+        if a.skip_existing and vorhanden.get(r) == s:
+            skipped += 1
+            continue
         try:
-            sf.put(p, target)
+            s3.upload_file(p, bucket, r)
             done += 1
         except Exception as ex:
             failed += 1
@@ -149,8 +143,6 @@ def main():
             dt = time.time() - t0
             print("  %d/%d  %d hoch, %d uebersprungen, %d Fehler  %.1f MB  %.0f s  %.1f MB/min"
                   % (i, len(jobs), done, skipped, failed, mb, dt, mb / max(dt, 1) * 60), flush=True)
-    sf.close()
-    cl.close()
     print("hochgeladen: %d, uebersprungen: %d, Fehler: %d" % (done, skipped, failed))
     return 0
 
