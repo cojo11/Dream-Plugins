@@ -400,7 +400,12 @@ def main():
         url = FEED + fn.lstrip("./")
         print("hole %s" % url)
         roh = http_get(url, 300)
-        deb, unit, binary = umbauen(pk, vr, roh)
+        try:
+            deb, unit, binary = umbauen(pk, vr, roh)
+        except ValueError as ex:
+            # z.B. reine Config-Pakete ohne Binary - ueberspringen, nicht abbrechen
+            print("   uebersprungen %s: %s" % (pk, ex))
+            continue
         name = "%s_%s%s_arm64.deb" % (pk, vr, SUFFIX)
         ziel = os.path.join(OUTDIR, name)
         with open(ziel, "wb") as f:
@@ -411,7 +416,19 @@ def main():
         neue_bloecke.append(block_schreiben(pk, vr, name, len(deb), md5, sha, blk))
         zustand[pk] = vr
 
-    txt = ("\n\n".join(neue_bloecke) + "\n\n").encode("utf-8")
+    # Vorhandene Bloecke behalten, nur die neu gebauten ersetzen.
+    alt = {}
+    alt_pfad = os.path.join(OUTDIR, "Packages")
+    if os.path.isfile(alt_pfad):
+        with open(alt_pfad, "rb") as f:
+            for b in f.read().decode("utf-8", "replace").split("\n\n"):
+                mo = re.search(r"^Package: (.+)$", b, re.M)
+                if mo:
+                    alt[mo.group(1).strip()] = b.strip("\n")
+    for b in neue_bloecke:
+        mo = re.search(r"^Package: (.+)$", b, re.M)
+        alt[mo.group(1).strip()] = b.strip("\n")
+    txt = ("\n\n".join(alt[k] for k in sorted(alt)) + "\n\n").encode("utf-8")
     with open(os.path.join(OUTDIR, "Packages"), "wb") as f:
         f.write(txt)
     with open(os.path.join(OUTDIR, "Packages.gz"), "wb") as f:
