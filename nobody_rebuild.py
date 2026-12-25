@@ -40,6 +40,8 @@ OUTDIR = os.path.join(HERE, "dmc", "nobody")
 SUFFIX = "-dmc1"
 SECRET = os.path.join(HERE, "r2_secret.txt")
 DROP_DEP = "geminicamswitch"
+# Eigene Oscam-Config ist fest im Image - fremde Config-Pakete brauchen wir nicht.
+DROP_PKG = ("gp4-conf-oscam",)
 KEEP_SUFFIX = ("-dbg", "-dev", "-doc", "-src")
 
 
@@ -70,7 +72,7 @@ def neueste(bloecke):
         pk = feld(b, "Package")
         if not pk or "oscam" not in pk:
             continue
-        if pk.endswith(KEEP_SUFFIX):
+        if pk.endswith(KEEP_SUFFIX) or pk in DROP_PKG:
             continue
         fn = feld(b, "Filename")
         if not fn:
