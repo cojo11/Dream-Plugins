@@ -222,14 +222,20 @@ exit 0
 """
 
 
+VORLAGE = os.path.join(HERE, "vorlage")
+
+
+def vorlage(name, werte):
+    with io.open(os.path.join(VORLAGE, name), encoding="utf-8") as f:
+        return f.read() % werte
+
+
 def umbauen(paket, version, deb_daten):
-    """Einfacher Weg: nur die Binary aus dem Nobody-Paket nehmen, alles
-    andere wegwerfen und ein neues Paket mit unseren festen Dateien bauen."""
+    """Nur die Binary aus dem Nobody-Paket nehmen. Alles andere kommt aus
+    vorlage/ - fester control, feste Unit, feste JSON, feste Skripte."""
     ctrl, data = entpacken(deb_daten)
-    c_teile = eintraege_von(ctrl[0], ctrl[1])
     d_teile = eintraege_von(data[0], data[1])
 
-    # 1) Binary und ihre Rechte aus dem Original holen
     binary = ""
     bin_daten = None
     bin_mode = 0o755
@@ -241,54 +247,22 @@ def umbauen(paket, version, deb_daten):
             break
     if not binary or bin_daten is None:
         raise ValueError("kein /usr/bin/oscam* im Paket")
+
     bin_name = os.path.basename(binary)
     unit = "%s.service" % paket
     kurz = bin_name.replace("oscam_", "").replace("oscam", "2") or "2"
+    werte = {"paket": paket, "version": version + SUFFIX, "kurz": kurz,
+             "bin": bin_name, "binary": binary, "unit": unit}
 
-    # 2) Felder aus dem Original, die wir behalten wollen
-    alt = ""
-    for m, daten in c_teile:
-        if daten is not None and os.path.basename(m.name) == "control":
-            alt = daten.decode("utf-8", "replace")
-            break
+    neu_c = [neuer_eintrag("./control", vorlage("control.tpl", werte).encode("utf-8")),
+             neuer_eintrag("./postinst", vorlage("postinst.tpl", werte).encode("utf-8"), 0o755),
+             neuer_eintrag("./prerm", vorlage("prerm.tpl", werte).encode("utf-8"), 0o755)]
 
-    def feld(name, standard=""):
-        mo = re.search(r"^%s: (.*)$" % name, alt, re.M)
-        return mo.group(1).strip() if mo else standard
-
-    depends = feld("Depends")
-    depends = re.sub(r"\s*%s\s*\([^)]*\)\s*,?" % DROP_DEP, "", depends)
-    depends = depends.replace(", ,", ",").strip(" ,")
-
-    control = []
-    control.append("Package: %s" % paket)
-    control.append("Version: %s%s" % (version, SUFFIX))
-    control.append("Architecture: %s" % feld("Architecture", "arm64"))
-    if depends:
-        control.append("Depends: %s" % depends)
-    control.append("Conflicts: dmc-cam-oscam-2, dmc-cam-oscam-2-ipv6")
-    control.append("Replaces: dmc-cam-oscam-2, dmc-cam-oscam-2-ipv6")
-    control.append("Provides: %s" % paket)
-    for name in ("Section", "Priority", "Maintainer", "HomePage"):
-        wert = feld(name)
-        if wert:
-            control.append("%s: %s" % (name, wert))
-    control.append("Description: OSCam %s fuer DreamMediaCenter" % kurz)
-    control.append(" Binary aus dem Nobody-Feed, Dienst und Camd-Eintrag von DMC.")
-    control_txt = "\n".join(control) + "\n"
-
-    # 3) control.tar: nur control, postinst, prerm
-    neu_c = [neuer_eintrag("./control", control_txt.encode("utf-8")),
-             neuer_eintrag("./postinst", ("#!/bin/sh\n" + POSTINST % {"unit": unit}).encode(), 0o755),
-             neuer_eintrag("./prerm", ("#!/bin/sh\n" + PRERM % {"unit": unit}).encode(), 0o755)]
-
-    # 4) data.tar: Binary, Unit, JSON - sonst nichts
-    js = json.dumps({"name": "OSCam %s" % kurz, "binary": bin_name,
-                     "path": "%s -b" % binary}, indent=2, ensure_ascii=False) + "\n"
     neu_d = [neuer_eintrag(binary.lstrip("/"), bin_daten, bin_mode),
              neuer_eintrag("./lib/systemd/system/%s" % unit,
-                           (UNIT % {"name": paket, "bin": binary}).encode()),
-             neuer_eintrag("./etc/enigma2/camd_%s.json" % bin_name, js.encode("utf-8"))]
+                           vorlage("unit.tpl", werte).encode("utf-8")),
+             neuer_eintrag("./etc/enigma2/camd_%s.json" % bin_name,
+                           vorlage("camd.json.tpl", werte).encode("utf-8"))]
 
     teile = [("debian-binary", b"2.0\n"),
              ("control.tar.gz", tar_bauen(neu_c, "gz")),
