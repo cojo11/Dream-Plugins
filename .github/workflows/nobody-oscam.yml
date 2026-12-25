@@ -1,0 +1,93 @@
+name: Nobody-Oscam umbauen und zu Cloudflare schieben
+
+# Holt den Nobody-Feed, nimmt je Paketname nur die hoechste Version, baut sie
+# fuer Dream OS um (geminicamswitch raus, systemd-Unit mit Type=forking,
+# camd_*.json, Conflicts/Replaces gegen unser eigenes Paket) und laedt sie
+# nach Cloudflare R2 unter dmc/nobody/.
+#
+# Secrets im Repo:
+#   R2_ACCOUNT, R2_BUCKET, R2_KEY, R2_SECRET   Cloudflare-Zugang (Pflicht)
+
+on:
+  workflow_dispatch:
+    inputs:
+      nur_pruefen:
+        description: "Nur trocken pruefen, nichts bauen"
+        type: boolean
+        default: false
+      nur_paket:
+        description: "Nur dieses Paket, Komma getrennt (leer = alle)"
+        type: string
+        default: ""
+  schedule:
+    - cron: "0 4 * * 1"
+
+concurrency:
+  group: nobody-oscam-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  umbau:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Repo holen
+        uses: actions/checkout@v4
+
+      - name: Python bereitstellen
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: boto3 installieren
+        run: python -m pip install --quiet boto3
+
+      - name: Zugang aus den Secrets
+        env:
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_KEY: ${{ secrets.R2_KEY }}
+          R2_SECRET: ${{ secrets.R2_SECRET }}
+        run: |
+          printf 'R2_ACCOUNT=%s\nR2_BUCKET=%s\nR2_KEY=%s\nR2_SECRET=%s\n' \
+            "$R2_ACCOUNT" "$R2_BUCKET" "$R2_KEY" "$R2_SECRET" > r2_secret.txt
+          wc -l r2_secret.txt
+
+      - name: Abgleich trocken
+        run: |
+          if [ -n "${{ inputs.nur_paket }}" ]; then
+            python nobody_rebuild.py --dry-run --only "${{ inputs.nur_paket }}"
+          else
+            python nobody_rebuild.py --dry-run
+          fi
+
+      - name: Umbauen und hochladen
+        if: ${{ inputs.nur_pruefen != true }}
+        run: |
+          if [ -n "${{ inputs.nur_paket }}" ]; then
+            python nobody_rebuild.py --run --only "${{ inputs.nur_paket }}"
+          else
+            python nobody_rebuild.py --run
+          fi
+
+      - name: Ergebnis zeigen
+        if: ${{ always() }}
+        run: |
+          ls -l dmc/nobody 2>/dev/null || true
+          grep -c '^Package:' dmc/nobody/Packages 2>/dev/null || true
+
+      - name: Gebaute Pakete als Artefakt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nobody-oscam
+          path: |
+            dmc/nobody/*.deb
+            dmc/nobody/Packages
+            dmc/nobody/Packages.gz
+            dmc/nobody/Release
+          retention-days: 30
+          if-no-files-found: warn
