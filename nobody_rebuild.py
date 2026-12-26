@@ -36,8 +36,14 @@ FEED = "https://apt.fury.io/nobody/"
 UA = "Debian APT-HTTP/1.3"
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Kein Zustand auf der Platte: der Index in Cloudflare ist der Zustand.
-OUTDIR = os.path.join(HERE, "dmc", "nobody")
-SUFFIX = "-dmc1"
+# Ziel ist oscam/ - nur diesen Pfad liest die Box (/etc/apt/sources.list.d/
+# dmc-oscam-feed.list). dmc/nobody/ kommt im Image nirgends vor, belegt am
+# 26.12.2026: keine Feed-Liste, kein Treffer im DMC-Plugin, kein Index auf der
+# Box mit Oscam-Paketen ausser oscam/.
+ZIEL = "oscam"                 # Index-Dateien: oscam/Packages, .gz, Release
+ZIEL_CAMS = ZIEL + "/cams"     # Pakete: oscam/cams/*.deb
+OUTDIR = os.path.join(HERE, "oscam")
+SUFFIX = "-r4"
 SECRET = os.path.join(HERE, "r2_secret.txt")
 DROP_DEP = "geminicamswitch"
 # Eigene Oscam-Config ist fest im Image - fremde Config-Pakete brauchen wir nicht.
@@ -349,7 +355,7 @@ def block_schreiben(paket, version, datei, groesse, md5, sha, alt, installed_siz
     # Index ab und apt bietet ein Schein-Update an (26.12.2026 belegt).
     if depends:
         zeilen.append("Depends: %s" % depends)
-    zeilen.append("Filename: ./%s" % datei)
+    zeilen.append("Filename: ./cams/%s" % datei)
     zeilen.append("Size: %d" % groesse)
     zeilen.append("MD5sum: %s" % md5)
     zeilen.append("SHA256: %s" % sha)
@@ -413,7 +419,7 @@ def hat_gp4(paket, block):
 def index_von_r2(s3, bucket):
     """Den vorhandenen Index aus dem Bucket holen - er ist der Zustand."""
     try:
-        roh = s3.get_object(Bucket=bucket, Key="dmc/nobody/Packages")["Body"].read()
+        roh = s3.get_object(Bucket=bucket, Key=ZIEL + "/Packages")["Body"].read()
     except Exception:
         return {}
     alt = {}
@@ -483,8 +489,8 @@ def main():
             release_schreiben(os.path.join(OUTDIR, "Release"), txt)
             for f in ("Packages", "Packages.gz", "Release"):
                 p = os.path.join(OUTDIR, f)
-                s3.upload_file(p, bucket, "dmc/nobody/" + f)
-                print("R2: dmc/nobody/%s  %d B" % (f, os.path.getsize(p)))
+                s3.upload_file(p, bucket, ZIEL + "/" + f)
+                print("R2: %s/%s  %d B" % (ZIEL, f, os.path.getsize(p)))
         return 0
     if a.dry_run:
         return 0
@@ -532,8 +538,11 @@ def main():
         p = os.path.join(OUTDIR, f)
         if not os.path.isfile(p):
             continue
-        s3.upload_file(p, bucket, "dmc/nobody/" + f)
-        print("R2: dmc/nobody/%s  %d B" % (f, os.path.getsize(p)))
+        # Pakete gehoeren nach oscam/cams/, der Index nach oscam/ - so wie der
+        # vorhandene Feed dort liegt (Filename: ./cams/...).
+        ziel_pfad = (ZIEL_CAMS if f.endswith(".deb") else ZIEL) + "/" + f
+        s3.upload_file(p, bucket, ziel_pfad)
+        print("R2: %s  %d B" % (ziel_pfad, os.path.getsize(p)))
 
     print("fertig: %d Pakete" % len(neue_bloecke))
     return 0
