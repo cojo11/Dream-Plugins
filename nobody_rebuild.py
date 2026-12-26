@@ -42,7 +42,23 @@ SECRET = os.path.join(HERE, "r2_secret.txt")
 DROP_DEP = "geminicamswitch"
 # Eigene Oscam-Config ist fest im Image - fremde Config-Pakete brauchen wir nicht.
 DROP_PKG = ("gp4-conf-oscam",)
+# Die Pakete heissen im Nobody-Feed gp4-cam-oscam-*. Bei uns tragen sie
+# keinen fremden Namen mehr.
+UMBENENNEN = ("gp4-cam-oscam", "dmc-cam-oscam")
 KEEP_SUFFIX = ("-dbg", "-dev", "-doc", "-src")
+
+
+def neuer_name(pk):
+    return pk.replace(UMBENENNEN[0], UMBENENNEN[1])
+
+
+VARIANTEN = (
+    "gp4-cam-oscam-1.20", "gp4-cam-oscam-1.20-ipv6",
+    "gp4-cam-oscam-2", "gp4-cam-oscam-2-emu",
+    "gp4-cam-oscam-2-ipv6", "gp4-cam-oscam-2-ipv6-emu",
+    "gp4-cam-oscam-cycecplus", "gp4-cam-oscam-modern",
+    "gp4-cam-oscam-smod", "gp4-cam-oscam-smod-ipv6",
+)
 
 
 # ---------------------------------------------------------------- Netz
@@ -78,9 +94,10 @@ def neueste(bloecke):
         if not fn:
             continue
         vr = feld(b, "Version")
-        alt = best.get(pk)
+        ziel = neuer_name(pk)
+        alt = best.get(ziel)
         if alt is None or vergleich(vr, alt[0]) > 0:
-            best[pk] = (vr, fn, b)
+            best[ziel] = (vr, fn, b)
     return best
 
 
@@ -232,6 +249,36 @@ def vorlage(name, werte):
         return f.read() % werte
 
 
+def feld_aus_control(txt, feld):
+    """Wert eines Feldes aus einem control-Text, Fortsetzungszeilen angehaengt.
+    Nimmt das erste Vorkommen und haengt nur dessen Fortsetzungszeilen an."""
+    wert = None
+    for zeile in txt.split("\n"):
+        if zeile[:1] in (" ", "\t"):
+            if wert is not None:
+                wert += "\n" + zeile.strip()
+            continue
+        if wert is not None:
+            break
+        if ":" not in zeile:
+            continue
+        k, v = zeile.split(":", 1)
+        if k.strip() == feld:
+            wert = v.strip()
+    return wert or ""
+
+
+def installed_size_kib(teile):
+    """Installed-Size in KiB, so wie dpkg-deb es zaehlt: jede Datei auf
+    1 KiB aufgerundet, Verzeichnisse und Symlinks zaehlen 0."""
+    gesamt = 0
+    for _m, daten in teile:
+        if daten is None:
+            continue
+        gesamt += (len(daten) + 1023) // 1024
+    return gesamt
+
+
 def umbauen(paket, version, deb_daten):
     """Nur die Binary aus dem Nobody-Paket nehmen. Alles andere kommt aus
     vorlage/ - fester control, feste Unit, feste JSON, feste Skripte."""
@@ -253,12 +300,10 @@ def umbauen(paket, version, deb_daten):
     bin_name = os.path.basename(binary)
     unit = "%s.service" % paket
     kurz = bin_name.replace("oscam_", "").replace("oscam", "2") or "2"
+    andere = [neuer_name(x) for x in VARIANTEN if neuer_name(x) != paket]
     werte = {"paket": paket, "version": version + SUFFIX, "kurz": kurz,
-             "bin": bin_name, "binary": binary, "unit": unit}
-
-    neu_c = [neuer_eintrag("./control", vorlage("control.tpl", werte).encode("utf-8")),
-             neuer_eintrag("./postinst", vorlage("postinst.tpl", werte).encode("utf-8"), 0o755),
-             neuer_eintrag("./prerm", vorlage("prerm.tpl", werte).encode("utf-8"), 0o755)]
+             "bin": bin_name, "binary": binary, "unit": unit,
+             "konflikte": ", ".join(andere)}
 
     neu_d = [neuer_eintrag(binary.lstrip("/"), bin_daten, bin_mode),
              neuer_eintrag("./lib/systemd/system/%s" % unit,
@@ -266,36 +311,53 @@ def umbauen(paket, version, deb_daten):
              neuer_eintrag("./etc/enigma2/camd_%s.json" % bin_name,
                            vorlage("camd.json.tpl", werte).encode("utf-8"))]
 
+    # Muss vor dem control stehen: der Wert gehoert in control UND in den Index.
+    installed_size = installed_size_kib(neu_d)
+    werte["installed_size"] = installed_size
+
+    control_text = vorlage("control.tpl", werte)
+    # Depends zeichengleich aus dem gerenderten control ziehen - so kann es
+    # nicht auseinanderlaufen, egal was in der Vorlage steht.
+    werte["depends"] = feld_aus_control(control_text, "Depends")
+
+    neu_c = [neuer_eintrag("./control", control_text.encode("utf-8")),
+             neuer_eintrag("./postinst", vorlage("postinst.tpl", werte).encode("utf-8"), 0o755),
+             neuer_eintrag("./prerm", vorlage("prerm.tpl", werte).encode("utf-8"), 0o755)]
+
     teile = [("debian-binary", b"2.0\n"),
              ("control.tar.gz", tar_bauen(neu_c, "gz")),
              ("data.tar.gz", tar_bauen(neu_d, "gz"))]
-    return ar_bauen(teile), unit, binary
+    return ar_bauen(teile), unit, binary, installed_size, werte["depends"]
 
 
 # ---------------------------------------------------------------- Index
 
-def block_schreiben(paket, version, datei, groesse, md5, sha, alt):
+def block_schreiben(paket, version, datei, groesse, md5, sha, alt, installed_size, depends):
     zeilen = []
     for zeile in alt.split("\n"):
         if not zeile.strip():
             continue
         k = zeile.split(":", 1)[0]
-        if k in ("Version", "Filename", "Size", "MD5sum", "SHA256", "SHA1"):
+        if k in ("Version", "Filename", "Size", "MD5sum", "SHA256", "SHA1",
+                 "Installed-Size", "Depends"):
             continue
-        if k == "Depends":
-            # dieselbe Bereinigung wie im control.tar, sonst zieht apt die
-            # Gemini-Abhaengigkeit aus dem Index und bricht ab.
-            zeile = re.sub(r"\s*%s\s*\([^)]*\)\s*,?" % DROP_DEP, "", zeile)
-            zeile = zeile.replace(", ,", ",").rstrip(" ,")
-            if zeile.strip() in ("Depends:", "Depends: ,"):
-                continue
+        if k == "Package":
+            zeile = "Package: %s" % paket
         zeilen.append(zeile)
     zeilen.append("Version: %s%s" % (version, SUFFIX))
+    # Depends kommt zeichengleich aus dem control.tar. Sonst weichen Status und
+    # Index ab und apt bietet ein Schein-Update an (26.12.2026 belegt).
+    if depends:
+        zeilen.append("Depends: %s" % depends)
     zeilen.append("Filename: ./%s" % datei)
     zeilen.append("Size: %d" % groesse)
     zeilen.append("MD5sum: %s" % md5)
     zeilen.append("SHA256: %s" % sha)
-    return "\n".join(zeilen)
+    # Muss derselbe Wert sein wie im control.tar, sonst bietet apt ein
+    # Schein-Update an (am 26.12.2026 auf der Box belegt).
+    zeilen.append("Installed-Size: %d" % installed_size)
+    # Auch Conflicts/Replaces duerfen keinen fremden Namen mehr tragen.
+    return "\n".join(zeilen).replace(UMBENENNEN[0], UMBENENNEN[1])
 
 
 def release_schreiben(pfad, eintraege):
@@ -393,8 +455,11 @@ def main():
             print("   gesperrt %-34s GP4/Gemini im Paket" % pk)
             gesperrt += 1
             continue
-        # schon im Bucket und dieselbe Upstream-Version -> nicht anfassen
-        if pk in alt and alt[pk][0] == vr + SUFFIX:
+        # schon im Bucket und dieselbe Upstream-Version -> nicht anfassen.
+        # Aber: fehlt Installed-Size im Index-Block, muss neu gebaut werden,
+        # sonst bleibt genau das Schein-Update stehen (26.12.2026 belegt).
+        if (pk in alt and alt[pk][0] == vr + SUFFIX
+                and "Installed-Size:" in alt[pk][1]):
             gleich += 1
             continue
         arbeit.append((pk, vr, fn, blk))
@@ -403,6 +468,23 @@ def main():
         print("   %-34s %s" % (pk, vr))
     if not arbeit:
         print("nichts zu tun")
+        if a.run and any(UMBENENNEN[0] in x or UMBENENNEN[0] in alt[x][1] for x in alt):
+            # Nur der Index ist noch alt: gp4-Bloecke raus, neu schreiben.
+            for k in [x for x in alt if UMBENENNEN[0] in x]:
+                del alt[k]
+            for k in list(alt):
+                if UMBENENNEN[0] in alt[k][1]:
+                    alt[k] = (alt[k][0], alt[k][1].replace(UMBENENNEN[0], UMBENENNEN[1]))
+            txt = ("\n\n".join(alt[k][1] for k in sorted(alt)) + "\n\n").encode("utf-8")
+            with open(os.path.join(OUTDIR, "Packages"), "wb") as f:
+                f.write(txt)
+            with open(os.path.join(OUTDIR, "Packages.gz"), "wb") as f:
+                f.write(gzip.compress(txt, mtime=0))
+            release_schreiben(os.path.join(OUTDIR, "Release"), txt)
+            for f in ("Packages", "Packages.gz", "Release"):
+                p = os.path.join(OUTDIR, f)
+                s3.upload_file(p, bucket, "dmc/nobody/" + f)
+                print("R2: dmc/nobody/%s  %d B" % (f, os.path.getsize(p)))
         return 0
     if a.dry_run:
         return 0
@@ -413,26 +495,32 @@ def main():
         url = FEED + fn.lstrip("./")
         print("hole %s" % url)
         roh = http_get(url, 300)
+        ziel_name = neuer_name(pk)
         try:
-            deb, unit, binary = umbauen(pk, vr, roh)
+            deb, unit, binary, installed_size, depends = umbauen(ziel_name, vr, roh)
         except ValueError as ex:
             # z.B. reine Config-Pakete ohne Binary - ueberspringen, nicht abbrechen
             print("   uebersprungen %s: %s" % (pk, ex))
             continue
-        name = "%s_%s%s_arm64.deb" % (pk, vr, SUFFIX)
+        name = "%s_%s%s_arm64.deb" % (ziel_name, vr, SUFFIX)
         ziel = os.path.join(OUTDIR, name)
         with open(ziel, "wb") as f:
             f.write(deb)
         md5 = hashlib.md5(deb).hexdigest()
         sha = hashlib.sha256(deb).hexdigest()
         print("   gebaut %s  %d B  md5 %s  (%s)" % (name, len(deb), md5, unit))
-        neue_bloecke.append(block_schreiben(pk, vr, name, len(deb), md5, sha, blk))
+        neue_bloecke.append(block_schreiben(ziel_name, vr, name, len(deb), md5, sha, blk,
+                                            installed_size, depends))
+        alt.pop(pk, None)
 
     # Vorhandene Bloecke aus dem Bucket behalten, nur die neu gebauten ersetzen.
     for b in neue_bloecke:
         mo = re.search(r"^Package: (.+)$", b, re.M)
         mv = re.search(r"^Version: (.+)$", b, re.M)
         alt[mo.group(1).strip()] = (mv.group(1).strip() if mv else "", b.strip("\n"))
+    # Alte gp4-cam-oscam-Bloecke fliegen raus, auch wenn sie nicht neu gebaut wurden.
+    for k in [x for x in alt if UMBENENNEN[0] in x]:
+        del alt[k]
     txt = ("\n\n".join(alt[k][1] for k in sorted(alt)) + "\n\n").encode("utf-8")
     with open(os.path.join(OUTDIR, "Packages"), "wb") as f:
         f.write(txt)
