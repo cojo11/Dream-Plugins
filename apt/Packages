@@ -121,6 +121,7 @@ Description: Version: 2.26.12-12082-802 GIT: 3b9e8dc7 (Standard WebIf+ipv6+emu) 
 Package: dmc-cam-oscam-2-ipv6
 Version: 2.26.12-12091
 Architecture: arm64
+Installed-Size: 1312
 PackageArch: aarch64
 Section: cam
 Priority: optional
@@ -140,6 +141,7 @@ Description: Oscam oscam-2-ipv6 (2.26.12-12091, GIT e0deb59) fuer Dreambox One/T
 Package: dmc-cam-oscam-2
 Version: 2.26.12-12091
 Architecture: arm64
+Installed-Size: 1312
 PackageArch: aarch64
 Section: cam
 Priority: optional
