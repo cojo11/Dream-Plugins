@@ -432,6 +432,25 @@ def index_von_r2(s3, bucket):
     return alt
 
 
+def versions_vergleich(a, b):
+    """dpkg-Reihenfolge grob nachbilden: Ziffernbloecke numerisch, Rest
+    alphabetisch, Trennzeichen zaehlen weniger als Ziffern. Reicht fuer
+    unsere Versionen (-r4, -dmc1, -802); dpkg selbst laesst sich hier nicht
+    aufrufen. Rueckgabe >0 wenn a neuer ist als b."""
+    def teile(v):
+        out = []
+        for st in re.findall(r"\d+|[A-Za-z]+", v):
+            out.append((1, int(st), "") if st.isdigit() else (0, 0, st))
+        return out
+    ta, tb = teile(a), teile(b)
+    for x, y in zip(ta, tb):
+        if x != y:
+            return 1 if x > y else -1
+    if len(ta) != len(tb):
+        return 1 if len(ta) > len(tb) else -1
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -464,8 +483,16 @@ def main():
         # schon im Bucket und dieselbe Upstream-Version -> nicht anfassen.
         # Aber: fehlt Installed-Size im Index-Block, muss neu gebaut werden,
         # sonst bleibt genau das Schein-Update stehen (26.12.2026 belegt).
+        # Und: liegt die Version im Bucket hoeher als das, was aus dem Nobody-
+        # Feed kaeme, wird nicht zurueckgedreht (z.B. 2.26.12-12086 gegen
+        # 1.20-svn11734-r798-r4). apt bietet sonst ein Downgrade an.
         if (pk in alt and alt[pk][0] == vr + SUFFIX
                 and "Installed-Size:" in alt[pk][1]):
+            gleich += 1
+            continue
+        if pk in alt and versions_vergleich(alt[pk][0], vr + SUFFIX) > 0:
+            print("   zurueckgehalten %-26s %s bleibt (Feed: %s%s)"
+                  % (pk, alt[pk][0], vr, SUFFIX))
             gleich += 1
             continue
         arbeit.append((pk, vr, fn, blk))
