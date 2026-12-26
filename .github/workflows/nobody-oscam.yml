@@ -3,7 +3,11 @@ name: Nobody-Oscam umbauen und zu Cloudflare schieben
 # Holt den Nobody-Feed, nimmt je Paketname nur die hoechste Version, baut sie
 # fuer Dream OS um (geminicamswitch raus, systemd-Unit mit Type=forking,
 # camd_*.json, Conflicts/Replaces gegen unser eigenes Paket) und laedt sie
-# nach Cloudflare R2 unter dmc/nobody/.
+# nach Cloudflare R2 unter oscam/ (Index) und oscam/cams/ (Pakete).
+#
+# Ziel ist oscam/, nicht dmc/nobody/: nur oscam/ steht als Feed im Image
+# (/etc/apt/sources.list.d/dmc-oscam-feed.list). dmc/nobody/ kommt im Image
+# nirgends vor - am 26.12.2026 belegt.
 #
 # Secrets im Repo:
 #   R2_ACCOUNT, R2_BUCKET, R2_KEY, R2_SECRET   Cloudflare-Zugang (Pflicht)
@@ -76,8 +80,8 @@ jobs:
       - name: Ergebnis zeigen
         if: ${{ always() }}
         run: |
-          ls -l dmc/nobody 2>/dev/null || true
-          grep -c '^Package:' dmc/nobody/Packages 2>/dev/null || true
+          ls -l oscam oscam/cams 2>/dev/null || true
+          grep -c '^Package:' oscam/Packages 2>/dev/null || true
 
       - name: Gebaute Pakete als Artefakt
         if: ${{ always() }}
@@ -85,9 +89,9 @@ jobs:
         with:
           name: nobody-oscam
           path: |
-            dmc/nobody/*.deb
-            dmc/nobody/Packages
-            dmc/nobody/Packages.gz
-            dmc/nobody/Release
+            oscam/*.deb
+            oscam/Packages
+            oscam/Packages.gz
+            oscam/Release
           retention-days: 30
           if-no-files-found: warn
