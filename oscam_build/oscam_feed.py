@@ -22,7 +22,7 @@ import time
 
 FIELDS_ORDER = (
     "Package", "Version", "Architecture", "PackageArch", "Section", "Priority",
-    "Maintainer", "OE", "HomePage", "Depends", "Recommends", "Source",
+    "Maintainer", "Installed-Size", "OE", "HomePage", "Depends", "Recommends", "Source",
     "Replaces", "Conflicts", "Provides", "Filename", "Size",    "MD5sum", "SHA1", "SHA256", "Description",
 )
 
@@ -173,6 +173,7 @@ def entry_from_deb(deb, subdir, overrides):
         "Section": ctrl.get("Section", "cam"),
         "Priority": ctrl.get("Priority", "optional"),
         "Maintainer": ctrl.get("Maintainer", ""),
+        "Installed-Size": ctrl.get("Installed-Size", ""),
         "HomePage": ctrl.get("HomePage", "https://sourceforge.net/projects/dmc/"),
         "Depends": ctrl.get("Depends", ""),
         "Recommends": ctrl.get("Recommends", ""),
