@@ -1,0 +1,69 @@
+name: E2iPlayer pruefen, bauen und zu Cloudflare schieben
+
+# Vergleicht die Version von oe-mirrors/e2iplayer-zadmario mit dem Feed.
+# Bei neuer Version: .deb mit unseren Fixes bauen (wgetdownloader, playerselector,
+# hlsdl, lsdir, f4mdump) und nach dmc/extensions/ laden, Packages/Release ergaenzen.
+# Passt eine Fix-Stelle nicht mehr, bricht der Lauf OHNE Upload ab.
+#
+# Secrets: R2_ACCOUNT, R2_BUCKET, R2_KEY, R2_SECRET
+
+on:
+  workflow_dispatch:
+    inputs:
+      nur_pruefen:
+        description: "Nur Versionen vergleichen, nichts bauen"
+        type: boolean
+        default: false
+      erzwingen:
+        description: "Auch bei gleicher Version neu bauen"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "30 4 * * 1"
+
+concurrency:
+  group: e2iplayer-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2iplayer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      R2_ACCOUNT: ${{ secrets.R2_ACCOUNT }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_KEY: ${{ secrets.R2_KEY }}
+      R2_SECRET: ${{ secrets.R2_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: boto3 installieren
+        run: python -m pip install --quiet boto3
+
+      - name: Version vergleichen
+        run: python e2iplayer_rebuild.py --dry-run
+
+      - name: Bauen und hochladen
+        if: ${{ inputs.nur_pruefen != true }}
+        run: |
+          if [ "${{ inputs.erzwingen }}" = "true" ]; then
+            python e2iplayer_rebuild.py --run --force
+          else
+            python e2iplayer_rebuild.py --run
+          fi
+
+      - name: Gebautes Paket als Artefakt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2iplayer-deb
+          path: enigma2-plugin-extensions-e2iplayer_*.deb
+          retention-days: 14
+          if-no-files-found: ignore
