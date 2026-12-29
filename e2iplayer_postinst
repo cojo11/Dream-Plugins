@@ -1,22 +1,15 @@
 #!/bin/sh
-# E2iPlayer: Tool-Pfade in /etc/enigma2/settings eintragen (nur wenn sie fehlen).
-# Enigma2 schreibt settings beim Beenden zurueck, deshalb wird es kurz gestoppt.
-[ "$1" = "configure" ] || exit 0
-S=/etc/enigma2/settings
-PFX=config.plugins.iptvplayer
-chmod 755 /usr/bin/hlsdl /usr/bin/lsdir /usr/bin/f4mdump 2>/dev/null
-need=0
-for kv in plarform=armv7 lsdirpath=/usr/bin/lsdir hlsdlpath=/usr/bin/hlsdl f4mdumppath=/usr/bin/f4mdump wgetpath=/usr/bin/wget rtmpdumppath=/usr/bin/rtmpdump; do
-	grep -q "^$PFX.${kv%%=*}=" $S 2>/dev/null || need=1
-done
-[ $need = 1 ] || exit 0
-(
-	sleep 3
-	systemctl stop enigma2
-	cp -a $S $S.bak-e2iplayer 2>/dev/null
-	for kv in plarform=armv7 lsdirpath=/usr/bin/lsdir hlsdlpath=/usr/bin/hlsdl f4mdumppath=/usr/bin/f4mdump wgetpath=/usr/bin/wget rtmpdumppath=/usr/bin/rtmpdump setupversion=@VER@; do
-		grep -q "^$PFX.${kv%%=*}=" $S 2>/dev/null || echo "$PFX.$kv" >> $S
-	done
-	systemctl start enigma2
-) >/dev/null 2>&1 &
+set -e
+PDIR="/usr/lib/enigma2/python/Plugins/Extensions/IPTVPlayer"
+mkdir -p /hdd/IPTVCache /hdd/movie 2>/dev/null || true
+
+# Veraltete Plattform-/Wget-Eintraege bereinigen, falls vorhanden
+if [ -f /etc/enigma2/settings ]; then
+  sed -i '/^config\.plugins\.iptvplayer\.plarform=auto$/d;/^config\.plugins\.iptvplayer\.plarform=unknown$/d;/^config\.plugins\.iptvplayer\.plarform=armv7$/d;/^config\.plugins\.iptvplayer\.wgetpath=\/usr\/bin\/fullwget$/d' /etc/enigma2/settings 2>/dev/null || true
+fi
+
+# Alte Bytecode-Dateien entfernen und frisch fuer DreamOS Python 2.7 (.pyc & .pyo) kompilieren
+find "$PDIR" \( -name "*.pyc" -o -name "*.pyo" \) -delete 2>/dev/null || true
+python -m compileall -q "$PDIR" >/dev/null 2>&1 || true
+python -O -m compileall -q "$PDIR" >/dev/null 2>&1 || true
 exit 0

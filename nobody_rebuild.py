@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Nobody-Feed: neueste Oscam-Pakete umbauen und zu Cloudflare R2 schieben.
+Baut reines OSCam 2 (oscam-2) aus der neuesten Upstream-Binary (apt.fury.io/nobody/)
+inkl. sauberer systemd-Unit (oscam_2.service), CamManager-JSON (camd_oscam_2.json)
+und Maintainer-Skripten (preinst, postinst, prerm, postrm, md5sums) und
+veroeffentlicht es auf Cloudflare R2 unter oscam/ (0 dmc-cam-oscam-Pakete!).
 
-Was das Skript macht
-  1. Packages.gz vom Nobody-Feed holen (https://apt.fury.io/nobody/)
-  2. je Paketname nur die hoechste Version nehmen
-  3. mit nobody_state.json vergleichen - nur Geaendertes anfassen
-  4. .deb herunterladen, in /tmp entpacken
-  5. umbauen: geminicamswitch aus Depends raus, systemd-Unit mit Type=forking,
-     camd_<name>.json, postinst/prerm, Version mit -dmc1 hoch
-  6. wieder als .deb packen, Index schreiben, zu R2 hochladen
-
-Aufruf
-  python nobody_rebuild.py --dry-run          nur zeigen, nichts schreiben
-  python nobody_rebuild.py --run              wirklich bauen und hochladen
-  python nobody_rebuild.py --run --only gp4-cam-oscam-2
+Aufruf:
+  python nobody_rebuild.py --dry-run
+  python nobody_rebuild.py --run
+  python nobody_rebuild.py --run --force
 """
 
 import argparse
@@ -23,7 +17,6 @@ import email.utils
 import gzip
 import hashlib
 import io
-import json
 import lzma
 import os
 import re
@@ -35,36 +28,38 @@ import urllib.request
 FEED = "https://apt.fury.io/nobody/"
 UA = "Debian APT-HTTP/1.3"
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Kein Zustand auf der Platte: der Index in Cloudflare ist der Zustand.
-# Ziel ist oscam/ - nur diesen Pfad liest die Box (/etc/apt/sources.list.d/
-# dmc-oscam-feed.list). dmc/nobody/ kommt im Image nirgends vor, belegt am
-# 26.12.2026: keine Feed-Liste, kein Treffer im DMC-Plugin, kein Index auf der
-# Box mit Oscam-Paketen ausser oscam/.
 ZIEL = "oscam"                 # Index-Dateien: oscam/Packages, .gz, Release
 ZIEL_CAMS = ZIEL + "/cams"     # Pakete: oscam/cams/*.deb
 OUTDIR = os.path.join(HERE, "oscam")
-SUFFIX = "-r4"
+SUFFIX = "-r5"
 SECRET = os.path.join(HERE, "r2_secret.txt")
-DROP_DEP = "geminicamswitch"
-# Eigene Oscam-Config ist fest im Image - fremde Config-Pakete brauchen wir nicht.
-DROP_PKG = ("gp4-conf-oscam",)
-# Die Pakete heissen im Nobody-Feed gp4-cam-oscam-*. Bei uns tragen sie
-# keinen fremden Namen mehr.
-UMBENENNEN = ("gp4-cam-oscam", "dmc-cam-oscam")
-KEEP_SUFFIX = ("-dbg", "-dev", "-doc", "-src")
+VORLAGE = os.path.join(HERE, "vorlage")
+FIXED_MTIME = 1766400000
+
+# Ausschliesslich reines oscam-2 (KEIN dmc-cam-oscam* mehr!)
+UMBENENNEN = ("gp4-cam-oscam-", "oscam-")
+QUELL_PAKETE = ("gp4-cam-oscam-2",)
+ERLAUBTE_ZIEL_PAKETE = ("oscam-2",)
+
+ALT_KONFLIKTE = (
+    "dmc-cam-oscam-2",
+    "dmc-cam-oscam-2-emu",
+    "dmc-cam-oscam-2-ipv6",
+    "dmc-cam-oscam-2-ipv6-emu",
+    "dmc-cam-oscam-1.20",
+    "dmc-cam-oscam-1.20-ipv6",
+    "dmc-cam-oscam-cycecplus",
+    "dmc-cam-oscam-modern",
+    "dmc-cam-oscam-smod",
+    "dmc-cam-oscam-smod-ipv6",
+    "gp4-cam-oscam-2",
+)
 
 
 def neuer_name(pk):
-    return pk.replace(UMBENENNEN[0], UMBENENNEN[1])
-
-
-VARIANTEN = (
-    "gp4-cam-oscam-1.20", "gp4-cam-oscam-1.20-ipv6",
-    "gp4-cam-oscam-2", "gp4-cam-oscam-2-emu",
-    "gp4-cam-oscam-2-ipv6", "gp4-cam-oscam-2-ipv6-emu",
-    "gp4-cam-oscam-cycecplus", "gp4-cam-oscam-modern",
-    "gp4-cam-oscam-smod", "gp4-cam-oscam-smod-ipv6",
-)
+    if pk.startswith(UMBENENNEN[0]):
+        return UMBENENNEN[1] + pk[len(UMBENENNEN[0]):]
+    return pk
 
 
 # ---------------------------------------------------------------- Netz
@@ -85,40 +80,38 @@ def feld(block, name):
     return m.group(1).strip() if m else ""
 
 
-# ---------------------------------------------------------------- Auswahl
+def versions_vergleich(a, b):
+    """dpkg-Reihenfolge: Ziffernbloecke numerisch, Rest alphabetisch."""
+    def teile(v):
+        out = []
+        for st in re.findall(r"\d+|[A-Za-z]+", v):
+            out.append((1, int(st), "") if st.isdigit() else (0, 0, st))
+        return out
+    ta, tb = teile(a), teile(b)
+    for x, y in zip(ta, tb):
+        if x != y:
+            return 1 if x > y else -1
+    if len(ta) != len(tb):
+        return 1 if len(ta) > len(tb) else -1
+    return 0
+
 
 def neueste(bloecke):
-    """je Paketname die hoechste Version, nur Oscam, keine -dbg/-dev."""
+    """Je erlaubtem Quell-Paket (gp4-cam-oscam-2 -> oscam-2) die hoechste Version."""
     best = {}
     for b in bloecke:
         pk = feld(b, "Package")
-        if not pk or "oscam" not in pk:
-            continue
-        if pk.endswith(KEEP_SUFFIX) or pk in DROP_PKG:
+        if pk not in QUELL_PAKETE:
             continue
         fn = feld(b, "Filename")
-        if not fn:
-            continue
         vr = feld(b, "Version")
+        if not fn or not vr:
+            continue
         ziel = neuer_name(pk)
         alt = best.get(ziel)
-        if alt is None or vergleich(vr, alt[0]) > 0:
+        if alt is None or versions_vergleich(vr, alt[0]) > 0:
             best[ziel] = (vr, fn, b)
     return best
-
-
-def vergleich(a, b):
-    """grober dpkg-Vergleich: Ziffernblockweise, dann Text."""
-    def teile(v):
-        return [int(x) if x.isdigit() else x for x in re.findall(r"\d+|[A-Za-z]+", v)]
-    ta, tb = teile(a), teile(b)
-    for x, y in zip(ta, tb):
-        if x == y:
-            continue
-        if isinstance(x, int) and isinstance(y, int):
-            return 1 if x > y else -1
-        return 1 if str(x) > str(y) else -1
-    return (len(ta) > len(tb)) - (len(ta) < len(tb))
 
 
 # ---------------------------------------------------------------- .deb
@@ -140,7 +133,7 @@ def ar_teile(daten):
 def ar_bauen(teile):
     out = [b"!<arch>\n"]
     for name, daten in teile:
-        kopf = ("%-16s%-12s%-6s%-6s%-8s%-10s" % (name, "0", "0", "0", "100644", len(daten))).encode("ascii")
+        kopf = ("%-16s%-12s%-6s%-6s%-8s%-10s" % (name, str(FIXED_MTIME), "0", "0", "100644", len(daten))).encode("ascii")
         out.append(kopf + b"`\n" + daten)
         if len(daten) & 1:
             out.append(b"\n")
@@ -173,7 +166,6 @@ def tar_bauen(eintraege, endung):
 
 
 def entpacken(daten):
-    """liefert (control_teile, data_teile, control_endung, data_endung)."""
     teile = ar_teile(daten)
     ctrl = data = None
     for name, inhalt in teile:
@@ -199,11 +191,22 @@ def eintraege_von(daten, endung):
     return out
 
 
+def neuer_ordner(name, mode=0o755):
+    m = tarfile.TarInfo(name)
+    m.size = 0
+    m.mode = mode
+    m.mtime = FIXED_MTIME
+    m.type = tarfile.DIRTYPE
+    m.uid = m.gid = 0
+    m.uname = m.gname = "root"
+    return (m, None)
+
+
 def neuer_eintrag(name, daten, mode=0o644):
     m = tarfile.TarInfo(name)
     m.size = len(daten)
     m.mode = mode
-    m.mtime = int(time.time())
+    m.mtime = FIXED_MTIME
     m.type = tarfile.REGTYPE
     m.uid = m.gid = 0
     m.uname = m.gname = "root"
@@ -212,71 +215,15 @@ def neuer_eintrag(name, daten, mode=0o644):
 
 # ---------------------------------------------------------------- Umbau
 
-UNIT = """[Unit]
-Description=OSCam (%(name)s) fuer DreamMediaCenter
-After=network.target
-
-[Service]
-Type=forking
-ExecStart=%(bin)s -b
-Restart=on-failure
-RestartSec=5
-KillSignal=SIGTERM
-
-[Install]
-WantedBy=multi-user.target
-"""
-
-POSTINST = """
-# --- DreamMediaCenter: Dienst einrichten ---
-if command -v systemctl >/dev/null 2>&1; then
-    systemctl daemon-reload || true
-    systemctl enable %(unit)s >/dev/null 2>&1 || true
-    systemctl restart %(unit)s >/dev/null 2>&1 || true
-fi
-# --- Ende DreamMediaCenter ---
-"""
-
-PRERM = """#!/bin/sh
-set -e
-if command -v systemctl >/dev/null 2>&1; then
-    systemctl stop %(unit)s >/dev/null 2>&1 || true
-    systemctl disable %(unit)s >/dev/null 2>&1 || true
-fi
-exit 0
-"""
-
-
-VORLAGE = os.path.join(HERE, "vorlage")
-
-
 def vorlage(name, werte):
-    with io.open(os.path.join(VORLAGE, name), encoding="utf-8") as f:
-        return f.read() % werte
-
-
-def feld_aus_control(txt, feld):
-    """Wert eines Feldes aus einem control-Text, Fortsetzungszeilen angehaengt.
-    Nimmt das erste Vorkommen und haengt nur dessen Fortsetzungszeilen an."""
-    wert = None
-    for zeile in txt.split("\n"):
-        if zeile[:1] in (" ", "\t"):
-            if wert is not None:
-                wert += "\n" + zeile.strip()
-            continue
-        if wert is not None:
-            break
-        if ":" not in zeile:
-            continue
-        k, v = zeile.split(":", 1)
-        if k.strip() == feld:
-            wert = v.strip()
-    return wert or ""
+    pfad = os.path.join(VORLAGE, name)
+    with io.open(pfad, encoding="utf-8") as f:
+        tpl = f.read().replace("\r\n", "\n").replace("\r", "\n")
+    return tpl % werte
 
 
 def installed_size_kib(teile):
-    """Installed-Size in KiB, so wie dpkg-deb es zaehlt: jede Datei auf
-    1 KiB aufgerundet, Verzeichnisse und Symlinks zaehlen 0."""
+    """Installed-Size in KiB wie dpkg-deb: jede reguläre Datei auf 1 KiB aufgerundet."""
     gesamt = 0
     for _m, daten in teile:
         if daten is None:
@@ -286,112 +233,141 @@ def installed_size_kib(teile):
 
 
 def umbauen(paket, version, deb_daten):
-    """Nur die Binary aus dem Nobody-Paket nehmen. Alles andere kommt aus
-    vorlage/ - fester control, feste Unit, feste JSON, feste Skripte."""
-    ctrl, data = entpacken(deb_daten)
+    """Extrahiert /usr/bin/oscam_2 und baut ein sauberes oscam-2 .deb mit
+    oscam_2.service, camd_oscam_2.json, preinst, postinst, prerm, postrm und md5sums."""
+    _ctrl, data = entpacken(deb_daten)
     d_teile = eintraege_von(data[0], data[1])
 
-    binary = ""
     bin_daten = None
-    bin_mode = 0o755
     for m, daten in d_teile:
         if daten is not None and re.match(r"^\.?/?usr/bin/oscam", m.name):
-            binary = "/" + m.name.lstrip("./")
             bin_daten = daten
-            bin_mode = m.mode or 0o755
             break
-    if not binary or bin_daten is None:
-        raise ValueError("kein /usr/bin/oscam* im Paket")
+    if bin_daten is None:
+        raise ValueError("kein /usr/bin/oscam* im Quell-Paket")
 
-    bin_name = os.path.basename(binary)
-    unit = "%s.service" % paket
-    kurz = bin_name.replace("oscam_", "").replace("oscam", "2") or "2"
-    andere = [neuer_name(x) for x in VARIANTEN if neuer_name(x) != paket]
-    werte = {"paket": paket, "version": version + SUFFIX, "kurz": kurz,
-             "bin": bin_name, "binary": binary, "unit": unit,
-             "konflikte": ", ".join(andere)}
+    # Einheitlicher Binary- & Unit-Name fuer reines OSCam 2:
+    # Binary: /usr/bin/oscam_2 | Unit: oscam_2.service | Camd: /etc/enigma2/camd_oscam_2.json
+    bin_name = "oscam_2"
+    binary = "/usr/bin/oscam_2"
+    unit = "oscam_2.service"
+    kurz = "2"
+    konflikte = [x for x in ALT_KONFLIKTE if x != paket]
 
-    neu_d = [neuer_eintrag(binary.lstrip("/"), bin_daten, bin_mode),
-             neuer_eintrag("./lib/systemd/system/%s" % unit,
-                           vorlage("unit.tpl", werte).encode("utf-8")),
-             neuer_eintrag("./etc/enigma2/camd_%s.json" % bin_name,
-                           vorlage("camd.json.tpl", werte).encode("utf-8"))]
+    werte = {
+        "paket": paket,
+        "version": version + SUFFIX,
+        "kurz": kurz,
+        "bin": bin_name,
+        "binary": binary,
+        "unit": unit,
+        "konflikte": ", ".join(konflikte),
+    }
 
-    # Muss vor dem control stehen: der Wert gehoert in control UND in den Index.
+    unit_bytes = vorlage("unit.tpl", werte).encode("utf-8")
+    camd_bytes = vorlage("camd.json.tpl", werte).encode("utf-8")
+
+    neu_d = [
+        neuer_ordner(".", 0o755),
+        neuer_ordner("./usr", 0o755),
+        neuer_ordner("./usr/bin", 0o755),
+        neuer_eintrag("./usr/bin/%s" % bin_name, bin_daten, 0o755),
+        neuer_ordner("./lib", 0o755),
+        neuer_ordner("./lib/systemd", 0o755),
+        neuer_ordner("./lib/systemd/system", 0o755),
+        neuer_eintrag("./lib/systemd/system/%s" % unit, unit_bytes, 0o644),
+        neuer_ordner("./etc", 0o755),
+        neuer_ordner("./etc/enigma2", 0o755),
+        neuer_eintrag("./etc/enigma2/camd_%s.json" % bin_name, camd_bytes, 0o644),
+    ]
+
     installed_size = installed_size_kib(neu_d)
     werte["installed_size"] = installed_size
 
     control_text = vorlage("control.tpl", werte)
-    # Depends zeichengleich aus dem gerenderten control ziehen - so kann es
-    # nicht auseinanderlaufen, egal was in der Vorlage steht.
-    werte["depends"] = feld_aus_control(control_text, "Depends")
+    if not control_text.endswith("\n"):
+        control_text += "\n"
 
-    neu_c = [neuer_eintrag("./control", control_text.encode("utf-8")),
-             neuer_eintrag("./postinst", vorlage("postinst.tpl", werte).encode("utf-8"), 0o755),
-             neuer_eintrag("./prerm", vorlage("prerm.tpl", werte).encode("utf-8"), 0o755)]
+    md5_zeilen = []
+    for m, daten in neu_d:
+        if daten is not None:
+            md5_zeilen.append("%s  %s" % (hashlib.md5(daten).hexdigest(), m.name.lstrip("./")))
+    md5sums_bytes = ("\n".join(md5_zeilen) + "\n").encode("utf-8")
 
-    teile = [("debian-binary", b"2.0\n"),
-             ("control.tar.gz", tar_bauen(neu_c, "gz")),
-             ("data.tar.gz", tar_bauen(neu_d, "gz"))]
-    return ar_bauen(teile), unit, binary, installed_size, werte["depends"]
+    neu_c = [
+        neuer_ordner(".", 0o755),
+        neuer_eintrag("./control", control_text.encode("utf-8"), 0o644),
+        neuer_eintrag("./md5sums", md5sums_bytes, 0o644),
+    ]
+    for skript in ("preinst", "postinst", "prerm", "postrm"):
+        tpl_p = os.path.join(VORLAGE, skript + ".tpl")
+        if os.path.isfile(tpl_p):
+            neu_c.append(neuer_eintrag("./" + skript, vorlage(skript + ".tpl", werte).encode("utf-8"), 0o755))
+
+    teile = [
+        ("debian-binary", b"2.0\n"),
+        ("control.tar.gz", tar_bauen(neu_c, "gz")),
+        ("data.tar.xz", tar_bauen(neu_d, "xz")),
+    ]
+    return ar_bauen(teile), control_text, unit, binary, installed_size
 
 
 # ---------------------------------------------------------------- Index
 
-def block_schreiben(paket, version, datei, groesse, md5, sha, alt, installed_size, depends):
+def block_aus_control(control_text, datei, deb_bytes):
+    """Erzeugt den Packages-Block 1:1 aus dem gerenderten control-Text (0 Schein-Updates)."""
+    md5 = hashlib.md5(deb_bytes).hexdigest()
+    sha1 = hashlib.sha1(deb_bytes).hexdigest()
+    sha256 = hashlib.sha256(deb_bytes).hexdigest()
+    groesse = len(deb_bytes)
     zeilen = []
-    for zeile in alt.split("\n"):
-        if not zeile.strip():
-            continue
-        k = zeile.split(":", 1)[0]
-        if k in ("Version", "Filename", "Size", "MD5sum", "SHA256", "SHA1",
-                 "Installed-Size", "Depends"):
-            continue
-        if k == "Package":
-            zeile = "Package: %s" % paket
-        zeilen.append(zeile)
-    zeilen.append("Version: %s%s" % (version, SUFFIX))
-    # Depends kommt zeichengleich aus dem control.tar. Sonst weichen Status und
-    # Index ab und apt bietet ein Schein-Update an (26.12.2026 belegt).
-    if depends:
-        zeilen.append("Depends: %s" % depends)
-    zeilen.append("Filename: ./cams/%s" % datei)
-    zeilen.append("Size: %d" % groesse)
-    zeilen.append("MD5sum: %s" % md5)
-    zeilen.append("SHA256: %s" % sha)
-    # Muss derselbe Wert sein wie im control.tar, sonst bietet apt ein
-    # Schein-Update an (am 26.12.2026 auf der Box belegt).
-    zeilen.append("Installed-Size: %d" % installed_size)
-    # Auch Conflicts/Replaces duerfen keinen fremden Namen mehr tragen.
-    return "\n".join(zeilen).replace(UMBENENNEN[0], UMBENENNEN[1])
+    eingefuegt = False
+    for z in control_text.rstrip("\n").split("\n"):
+        if z.startswith("Description:") and not eingefuegt:
+            zeilen.append("Filename: ./cams/%s" % datei)
+            zeilen.append("Size: %d" % groesse)
+            zeilen.append("MD5sum: %s" % md5)
+            zeilen.append("SHA1: %s" % sha1)
+            zeilen.append("SHA256: %s" % sha256)
+            eingefuegt = True
+        zeilen.append(z)
+    if not eingefuegt:
+        zeilen.append("Filename: ./cams/%s" % datei)
+        zeilen.append("Size: %d" % groesse)
+        zeilen.append("MD5sum: %s" % md5)
+        zeilen.append("SHA1: %s" % sha1)
+        zeilen.append("SHA256: %s" % sha256)
+    return "\n".join(zeilen)
 
 
-def release_schreiben(pfad, eintraege):
-    md5 = hashlib.md5(eintraege).hexdigest()
-    sha = hashlib.sha256(eintraege).hexdigest()
+def release_bytes(eintraege):
+    gz = gzip.compress(eintraege, mtime=0)
     txt = ("Origin: DreamMediaCenter\nLabel: DreamMediaCenter\nSuite: dreamos-oe26\n"
            "Codename: pyro\nVersion: 1.0\nArchitectures: arm64 aarch64 all dreambox\n"
-           "Components: main\nDescription: DreamMediaCenter Feed fuer Dreambox One und Two\n"
+           "Components: main\nDescription: DreamMediaCenter OSCam 2 Feed fuer Dreambox One und Two\n"
            "Date: %s\nMD5Sum:\n %s %16d Packages\n %s %16d Packages.gz\n"
            "SHA256:\n %s %16d Packages\n %s %16d Packages.gz\n") % (
         email.utils.formatdate(time.time(), usegmt=True),
         hashlib.md5(eintraege).hexdigest(), len(eintraege),
-        hashlib.md5(gzip.compress(eintraege, mtime=0)).hexdigest(), len(gzip.compress(eintraege, mtime=0)),
-        sha, len(eintraege),
-        hashlib.sha256(gzip.compress(eintraege, mtime=0)).hexdigest(), len(gzip.compress(eintraege, mtime=0)))
-    with io.open(pfad, "w", encoding="utf-8", newline="\n") as f:
-        f.write(txt)
+        hashlib.md5(gz).hexdigest(), len(gz),
+        hashlib.sha256(eintraege).hexdigest(), len(eintraege),
+        hashlib.sha256(gz).hexdigest(), len(gz))
+    return txt.encode("utf-8"), gz
 
 
 # ---------------------------------------------------------------- R2
 
 def r2_client():
     werte = {}
-    for zeile in io.open(SECRET, encoding="utf-8"):
-        zeile = zeile.strip()
-        if "=" in zeile:
-            k, v = zeile.split("=", 1)
-            werte[k.strip()] = v.strip()
+    if os.path.isfile(SECRET):
+        for zeile in io.open(SECRET, encoding="utf-8"):
+            zeile = zeile.strip()
+            if "=" in zeile:
+                k, v = zeile.split("=", 1)
+                werte[k.strip()] = v.strip()
+    for k in ("R2_ACCOUNT", "R2_BUCKET", "R2_KEY", "R2_SECRET"):
+        if not werte.get(k) and os.environ.get(k):
+            werte[k] = os.environ[k].strip()
     import boto3
     from botocore.config import Config
     return boto3.client("s3",
@@ -401,23 +377,7 @@ def r2_client():
                         config=Config(signature_version="s3v4"), region_name="auto"), werte["R2_BUCKET"]
 
 
-# ---------------------------------------------------------------- main
-
-def hat_gp4(paket, block):
-    """Pakete, die nach dem Entfernen von geminicamswitch noch GP4/Gemini in den
-    Abhaengigkeiten haben, bleiben draussen. Der Name allein zaehlt nicht -
-    im Nobody-Feed heissen alle gp4-cam-*."""
-    for zeile in block.split("\n"):
-        if zeile.split(":", 1)[0] in ("Depends", "Pre-Depends", "Recommends"):
-            rest = re.sub(r"\s*%s\s*\([^)]*\)\s*,?" % DROP_DEP, "", zeile, flags=re.I)
-            rest = re.sub(r"\s*%s\s*,?" % DROP_DEP, "", rest, flags=re.I)
-            if re.search(r"gp4|gemini", rest, re.I):
-                return True
-    return False
-
-
 def index_von_r2(s3, bucket):
-    """Den vorhandenen Index aus dem Bucket holen - er ist der Zustand."""
     try:
         roh = s3.get_object(Bucket=bucket, Key=ZIEL + "/Packages")["Body"].read()
     except Exception:
@@ -432,29 +392,43 @@ def index_von_r2(s3, bucket):
     return alt
 
 
-def versions_vergleich(a, b):
-    """dpkg-Reihenfolge grob nachbilden: Ziffernbloecke numerisch, Rest
-    alphabetisch, Trennzeichen zaehlen weniger als Ziffern. Reicht fuer
-    unsere Versionen (-r4, -dmc1, -802); dpkg selbst laesst sich hier nicht
-    aufrufen. Rueckgabe >0 wenn a neuer ist als b."""
-    def teile(v):
-        out = []
-        for st in re.findall(r"\d+|[A-Za-z]+", v):
-            out.append((1, int(st), "") if st.isdigit() else (0, 0, st))
-        return out
-    ta, tb = teile(a), teile(b)
-    for x, y in zip(ta, tb):
-        if x != y:
-            return 1 if x > y else -1
-    if len(ta) != len(tb):
-        return 1 if len(ta) > len(tb) else -1
-    return 0
+def bereinige_r2_altlasten(s3, bucket, dry_run=False):
+    """Entfernt jegliche dmc-cam-oscam* / gp4-cam-oscam* / dmc/nobody* Objekte aus R2."""
+    zu_loeschen = []
+    for prefix in ("oscam/cams/", "oscam/pool/", "dmc/nobody/", "dmc/cams/"):
+        token = None
+        while True:
+            kw = {"Bucket": bucket, "Prefix": prefix}
+            if token:
+                kw["ContinuationToken"] = token
+            resp = s3.list_objects_v2(**kw)
+            for obj in resp.get("Contents", []):
+                key = obj["Key"]
+                bn = os.path.basename(key)
+                if (prefix == "dmc/nobody/"
+                        or prefix == "oscam/pool/"
+                        or bn.startswith(("dmc-cam-oscam", "gp4-cam-oscam", "dmc-conf-oscam_"))):
+                    zu_loeschen.append(key)
+            if not resp.get("IsTruncated"):
+                break
+            token = resp.get("NextContinuationToken")
 
+    for key in sorted(set(zu_loeschen)):
+        if dry_run:
+            print("   [dry-run] wuerde aus R2 loeschen: %s" % key)
+        else:
+            s3.delete_object(Bucket=bucket, Key=key)
+            print("   R2 geloescht: %s" % key)
+    return len(set(zu_loeschen))
+
+
+# ---------------------------------------------------------------- main
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--run", action="store_true")
+    ap.add_argument("--force", action="store_true")
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     if not (a.dry_run or a.run):
@@ -462,116 +436,98 @@ def main():
 
     bloecke = hole_index()
     best = neueste(bloecke)
-    print("Nobody-Index: %d Bloecke, %d Oscam-Namen" % (len(bloecke), len(best)))
+    print("Upstream-Index: %d Bloecke, Ziel-Pakete: %s" % (len(bloecke), ", ".join(sorted(best))))
 
     s3, bucket = r2_client()
     alt = index_von_r2(s3, bucket)
-    print("Cloudflare-Index: %d Pakete" % len(alt))
+    fremde_im_index = [k for k in alt if k not in ERLAUBTE_ZIEL_PAKETE]
+    print("Cloudflare-Index (%s/Packages): %d Pakete (%d veraltete Eintraege)" % (ZIEL, len(alt), len(fremde_im_index)))
 
-    nur = [x.strip() for x in a.only.split(",") if x.strip()]
+    nur = [neuer_name(x.strip()) for x in a.only.split(",") if x.strip()]
     arbeit = []
-    gleich = 0
-    gesperrt = 0
     for pk in sorted(best):
         if nur and pk not in nur:
             continue
         vr, fn, blk = best[pk]
-        if hat_gp4(pk, blk):
-            print("   gesperrt %-34s GP4/Gemini im Paket" % pk)
-            gesperrt += 1
-            continue
-        # schon im Bucket und dieselbe Upstream-Version -> nicht anfassen.
-        # Aber: fehlt Installed-Size im Index-Block, muss neu gebaut werden,
-        # sonst bleibt genau das Schein-Update stehen (26.12.2026 belegt).
-        # Und: liegt die Version im Bucket hoeher als das, was aus dem Nobody-
-        # Feed kaeme, wird nicht zurueckgedreht (z.B. 2.26.12-12086 gegen
-        # 1.20-svn11734-r798-r4). apt bietet sonst ein Downgrade an.
-        if (pk in alt and alt[pk][0] == vr + SUFFIX
-                and "Installed-Size:" in alt[pk][1]):
-            gleich += 1
-            continue
-        if pk in alt and versions_vergleich(alt[pk][0], vr + SUFFIX) > 0:
-            print("   zurueckgehalten %-26s %s bleibt (Feed: %s%s)"
-                  % (pk, alt[pk][0], vr, SUFFIX))
-            gleich += 1
-            continue
+        ziel_ver = vr + SUFFIX
+        if not a.force and pk in alt:
+            if alt[pk][0] == ziel_ver and "Installed-Size:" in alt[pk][1]:
+                print("   aktuell: %-16s %s" % (pk, ziel_ver))
+                continue
+            if versions_vergleich(alt[pk][0], ziel_ver) > 0:
+                print("   behalten: %-15s %s (Upstream: %s)" % (pk, alt[pk][0], ziel_ver))
+                continue
         arbeit.append((pk, vr, fn, blk))
-    print("unveraendert: %d, gesperrt: %d, zu tun: %d von %d" % (gleich, gesperrt, len(arbeit), len(best)))
-    for pk, vr, fn, _ in arbeit:
-        print("   %-34s %s" % (pk, vr))
-    if not arbeit:
-        print("nichts zu tun")
-        if a.run and any(UMBENENNEN[0] in x or UMBENENNEN[0] in alt[x][1] for x in alt):
-            # Nur der Index ist noch alt: gp4-Bloecke raus, neu schreiben.
-            for k in [x for x in alt if UMBENENNEN[0] in x]:
-                del alt[k]
-            for k in list(alt):
-                if UMBENENNEN[0] in alt[k][1]:
-                    alt[k] = (alt[k][0], alt[k][1].replace(UMBENENNEN[0], UMBENENNEN[1]))
-            txt = ("\n\n".join(alt[k][1] for k in sorted(alt)) + "\n\n").encode("utf-8")
-            with open(os.path.join(OUTDIR, "Packages"), "wb") as f:
-                f.write(txt)
-            with open(os.path.join(OUTDIR, "Packages.gz"), "wb") as f:
-                f.write(gzip.compress(txt, mtime=0))
-            release_schreiben(os.path.join(OUTDIR, "Release"), txt)
-            for f in ("Packages", "Packages.gz", "Release"):
-                p = os.path.join(OUTDIR, f)
-                s3.upload_file(p, bucket, ZIEL + "/" + f)
-                print("R2: %s/%s  %d B" % (ZIEL, f, os.path.getsize(p)))
-        return 0
+
     if a.dry_run:
+        bereinige_r2_altlasten(s3, bucket, dry_run=True)
+        for pk, vr, _fn, _ in arbeit:
+            print("   zu bauen: %-15s -> %s%s" % (pk, vr, SUFFIX))
+        if fremde_im_index:
+            print("   aus Index entfernen: %s" % ", ".join(sorted(fremde_im_index)))
         return 0
 
-    os.makedirs(OUTDIR, exist_ok=True)
-    neue_bloecke = []
-    for pk, vr, fn, blk in arbeit:
+    bereinige_r2_altlasten(s3, bucket, dry_run=False)
+
+    # Nur erlaubte Ziel-Pakete im Index behalten (kein dmc-cam-oscam*!)
+    sauber_alt = {k: v for k, v in alt.items() if k in ERLAUBTE_ZIEL_PAKETE}
+
+    if not arbeit and not fremde_im_index:
+        print("Alles aktuell und sauber, nichts zu tun.")
+        return 0
+
+    os.makedirs(os.path.join(OUTDIR, "cams"), exist_ok=True)
+    # Lokale Altdateien in OUTDIR bereinigen
+    for sub in ("", "cams", "pool"):
+        d = os.path.join(OUTDIR, sub) if sub else OUTDIR
+        if os.path.isdir(d):
+            for fn in os.listdir(d):
+                fp = os.path.join(d, fn)
+                if os.path.isfile(fp) and (fn.startswith(("dmc-cam-oscam", "gp4-cam-oscam")) or sub == "pool"):
+                    os.remove(fp)
+
+    hochzuladen_debs = []
+    for pk, vr, fn, _blk in arbeit:
         url = FEED + fn.lstrip("./")
-        print("hole %s" % url)
+        print("Lade %s ..." % url)
         roh = http_get(url, 300)
-        ziel_name = neuer_name(pk)
-        try:
-            deb, unit, binary, installed_size, depends = umbauen(ziel_name, vr, roh)
-        except ValueError as ex:
-            # z.B. reine Config-Pakete ohne Binary - ueberspringen, nicht abbrechen
-            print("   uebersprungen %s: %s" % (pk, ex))
-            continue
-        name = "%s_%s%s_arm64.deb" % (ziel_name, vr, SUFFIX)
-        ziel = os.path.join(OUTDIR, name)
-        with open(ziel, "wb") as f:
+        deb, ctrl_txt, unit, binary, isize = umbauen(pk, vr, roh)
+        deb_name = "%s_%s%s_arm64.deb" % (pk, vr, SUFFIX)
+        lokal_deb = os.path.join(OUTDIR, "cams", deb_name)
+        with open(lokal_deb, "wb") as f:
             f.write(deb)
-        md5 = hashlib.md5(deb).hexdigest()
-        sha = hashlib.sha256(deb).hexdigest()
-        print("   gebaut %s  %d B  md5 %s  (%s)" % (name, len(deb), md5, unit))
-        neue_bloecke.append(block_schreiben(ziel_name, vr, name, len(deb), md5, sha, blk,
-                                            installed_size, depends))
-        alt.pop(pk, None)
+        print("   gebaut: %s (%d B, Installed-Size=%d KiB, Binary=%s, Unit=%s)"
+              % (deb_name, len(deb), isize, binary, unit))
+        sauber_alt[pk] = (vr + SUFFIX, block_aus_control(ctrl_txt, deb_name, deb))
+        hochzuladen_debs.append((lokal_deb, deb_name))
 
-    # Vorhandene Bloecke aus dem Bucket behalten, nur die neu gebauten ersetzen.
-    for b in neue_bloecke:
-        mo = re.search(r"^Package: (.+)$", b, re.M)
-        mv = re.search(r"^Version: (.+)$", b, re.M)
-        alt[mo.group(1).strip()] = (mv.group(1).strip() if mv else "", b.strip("\n"))
-    # Alte gp4-cam-oscam-Bloecke fliegen raus, auch wenn sie nicht neu gebaut wurden.
-    for k in [x for x in alt if UMBENENNEN[0] in x]:
-        del alt[k]
-    txt = ("\n\n".join(alt[k][1] for k in sorted(alt)) + "\n\n").encode("utf-8")
-    with open(os.path.join(OUTDIR, "Packages"), "wb") as f:
+    txt = ("\n\n".join(sauber_alt[k][1] for k in sorted(sauber_alt)) + "\n\n").encode("utf-8")
+    rel_raw, gz_raw = release_bytes(txt)
+
+    p_pkg = os.path.join(OUTDIR, "Packages")
+    p_gz = os.path.join(OUTDIR, "Packages.gz")
+    p_rel = os.path.join(OUTDIR, "Release")
+    with open(p_pkg, "wb") as f:
         f.write(txt)
-    with open(os.path.join(OUTDIR, "Packages.gz"), "wb") as f:
-        f.write(gzip.compress(txt, mtime=0))
-    release_schreiben(os.path.join(OUTDIR, "Release"), txt)
+    with open(p_gz, "wb") as f:
+        f.write(gz_raw)
+    with open(p_rel, "wb") as f:
+        f.write(rel_raw)
 
-    for f in sorted(os.listdir(OUTDIR)):
-        p = os.path.join(OUTDIR, f)
-        if not os.path.isfile(p):
-            continue
-        # Pakete gehoeren nach oscam/cams/, der Index nach oscam/ - so wie der
-        # vorhandene Feed dort liegt (Filename: ./cams/...).
-        ziel_pfad = (ZIEL_CAMS if f.endswith(".deb") else ZIEL) + "/" + f
-        s3.upload_file(p, bucket, ziel_pfad)
-        print("R2: %s  %d B" % (ziel_pfad, os.path.getsize(p)))
+    for lokal_deb, deb_name in hochzuladen_debs:
+        ziel_key = ZIEL_CAMS + "/" + deb_name
+        s3.upload_file(lokal_deb, bucket, ziel_key, ExtraArgs={"ContentType": "application/vnd.debian.binary-package"})
+        print("R2: %s (%d B)" % (ziel_key, os.path.getsize(lokal_deb)))
 
-    print("fertig: %d Pakete" % len(neue_bloecke))
+    for p, key, ct in (
+        (p_pkg, ZIEL + "/Packages", "text/plain"),
+        (p_gz, ZIEL + "/Packages.gz", "application/gzip"),
+        (p_rel, ZIEL + "/Release", "text/plain"),
+    ):
+        s3.upload_file(p, bucket, key, ExtraArgs={"ContentType": ct})
+        print("R2: %s (%d B)" % (key, os.path.getsize(p)))
+
+    print("Fertig: %d Paket(e) im sauberen oscam-Feed (%s)." % (len(sauber_alt), ", ".join(sorted(sauber_alt))))
     return 0
 
 

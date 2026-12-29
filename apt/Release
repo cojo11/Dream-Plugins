@@ -1,13 +1,15 @@
 Origin: DreamMediaCenter
-Label: DreamMediaCenter Official Feed
+Label: DreamMediaCenter
 Suite: dreamos-oe26
 Codename: pyro
-Date: Sat, 26 Dec 2026 20:16:04 GMT
+Version: 1.0
 Architectures: arm64 aarch64 all dreambox
-Description: Official DreamMediaCenter (DMC) APT & Universal SNP-Picon Repository
+Components: main
+Description: DreamMediaCenter OSCam 2 Feed fuer Dreambox One und Two
+Date: Tue, 29 Dec 2026 10:15:03 GMT
 MD5Sum:
- 41b8c5b17dd1afc8d25154c486f0166e            31154 Packages
- ce51bc443b53d88dde14a22c5cca3c0f             8219 Packages.gz
+ 47c70d1289b4efac0c29f19c6599b6ec             1172 Packages
+ 71896eae1f4aed12a1b28ed05bf72950              538 Packages.gz
 SHA256:
- e295a68c4d3b9c0269270e7284306f9fef3f50b43828447cb2f9ce03889f4ae7            31154 Packages
- c35480e8164dd7f541cbd9493a9a8ae2aeb286c123b4968fa1061787c989a758             8219 Packages.gz
+ 796101bbb80eac0eba74082918d58de6705c8d4a7dead71b77ef30453433a08e             1172 Packages
+ d625f23e47bf816c226f33585bc0b476ab31d9279053ad30a907f1fd11bc23d2              538 Packages.gz

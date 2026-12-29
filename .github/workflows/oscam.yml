@@ -1,148 +1,117 @@
-name: Oscam bauen und in den Feed legen
+name: OSCam 2 direkt aus Quellcode kompilieren (Stretch Cross-Build)
 
-# Baut die Oscam-Varianten als echte aarch64-Pakete: arm64v8/debian:stretch im
-# Container, auf dem x86-Runner ueber QEMU. stretch liefert glibc 2.24 und
-# libssl1.0-dev, passend zur Box (glibc 2.25, libcrypto.so.1.0.2).
-# Veroeffentlicht wird nur bei publish=true oder im Zeitplan.
+# Kompiliert reines OSCam 2 (Paket: oscam-2, Binary: /usr/bin/oscam_2,
+# Unit: oscam_2.service, CamManager: camd_oscam_2.json, inkl. aller Skripte)
+# nativ per aarch64-linux-gnu-gcc auf debian:stretch (glibc 2.24, libssl 1.0.2).
+# Optional direkter Upload in den Cloudflare-R2-Feed (oscam/).
 
 on:
   workflow_dispatch:
     inputs:
-      varianten:
-        description: "Leerzeichen-getrennte Varianten (leer = alle)"
-        required: false
-        default: "oscam-2"
-      publish:
-        description: "In den Feed committen (true/false)"
-        required: false
-        default: "false"
-  schedule:
-    - cron: "0 4 * * 1"
+      upload_r2:
+        description: "Fertiges oscam-2 Paket direkt nach Cloudflare R2 (oscam/) hochladen"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: oscam-${{ github.ref }}
+  group: oscam-src-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-22.04
-    strategy:
-      fail-fast: false
-      matrix:
-        variante:
-          - oscam-2
-          - oscam-2-ipv6
-          - oscam-2-emu
-          - oscam-2-ipv6-emu
-          - oscam-smod
-          - oscam-smod-ipv6
-          - oscam-1.20
-          - oscam-1.20-ipv6
-          - oscam-modern
-          - oscam-cycecplus
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Nur gewaehlte Variante
-        id: gate
-        run: |
-          WANT="${{ github.event.inputs.varianten }}"
-          if [ -z "$WANT" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          case " $WANT " in
-            *" ${{ matrix.variante }} "*) echo "run=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "run=false" >> "$GITHUB_OUTPUT" ;;
-          esac
-
-      - name: QEMU fuer arm64
-        if: steps.gate.outputs.run == 'true'
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
-      - name: Build-Image
-        if: steps.gate.outputs.run == 'true'
+      - name: Cross-Build-Container bauen (x86_64 debian:stretch -> aarch64)
         run: docker build -t dmc-oscam-build:stretch -f oscam_build/Dockerfile.oscam oscam_build
 
-      - name: Bauen
-        if: steps.gate.outputs.run == 'true'
-        env:
-          VARIANTEN: ${{ matrix.variante }}
+      - name: Reines OSCam 2 kompilieren und als .deb packen
         run: |
           mkdir -p out
           docker run --rm \
             -v "$PWD/out:/out" \
-            -e VARIANTEN="$VARIANTEN" \
+            -e VARIANTEN="oscam-2" \
             dmc-oscam-build:stretch
 
-      - name: Pruefen
-        if: steps.gate.outputs.run == 'true'
+      - name: Paketinhalt und Skripte pruefen
         run: |
-          ls -l out
+          ls -lh out/*.deb
           for f in out/*.deb; do
-            echo "== $f"
-            dpkg-deb -I "$f" | sed -n '1,12p'
+            echo "== control ($f)"
+            dpkg-deb -I "$f"
+            echo "== Dateien ($f)"
             dpkg-deb -c "$f"
           done
 
+      - name: Optional nach Cloudflare R2 (oscam/) hochladen
+        if: ${{ inputs.upload_r2 == true }}
+        env:
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_KEY: ${{ secrets.R2_KEY }}
+          R2_SECRET: ${{ secrets.R2_SECRET }}
+        run: |
+          python3 -m pip install --quiet boto3
+          python3 - <<'PY'
+          import email.utils, glob, gzip, hashlib, os, time, boto3
+          from botocore.config import Config
+          import sys
+          sys.path.insert(0, "oscam_build")
+          import oscam_feed as of
+
+          deb_p = sorted(glob.glob("out/oscam-2_*_arm64.deb"))[-1]
+          deb_fn = os.path.basename(deb_p)
+          deb_raw = open(deb_p, "rb").read()
+          ctrl_txt = of.deb_control(deb_p).rstrip("\n")
+          md5 = hashlib.md5(deb_raw).hexdigest()
+          sha1 = hashlib.sha1(deb_raw).hexdigest()
+          sha256 = hashlib.sha256(deb_raw).hexdigest()
+          lines = []
+          ins = False
+          for ln in ctrl_txt.splitlines():
+              if ln.startswith("Description:") and not ins:
+                  lines += [
+                      f"Filename: ./cams/{deb_fn}",
+                      f"Size: {len(deb_raw)}",
+                      f"MD5sum: {md5}",
+                      f"SHA1: {sha1}",
+                      f"SHA256: {sha256}",
+                  ]
+                  ins = True
+              lines.append(ln)
+          pkg_raw = ("\n".join(lines) + "\n\n").encode("utf-8")
+          gz_raw = gzip.compress(pkg_raw, mtime=0)
+          rel_raw = (
+              "Origin: DreamMediaCenter\nLabel: DreamMediaCenter\nSuite: dreamos-oe26\n"
+              "Codename: pyro\nVersion: 1.0\nArchitectures: arm64 aarch64 all dreambox\n"
+              "Components: main\nDescription: DreamMediaCenter OSCam 2 Feed fuer Dreambox One und Two\n"
+              f"Date: {email.utils.formatdate(time.time(), usegmt=True)}\n"
+              f"MD5Sum:\n {hashlib.md5(pkg_raw).hexdigest()} {len(pkg_raw):16d} Packages\n"
+              f" {hashlib.md5(gz_raw).hexdigest()} {len(gz_raw):16d} Packages.gz\n"
+              f"SHA256:\n {hashlib.sha256(pkg_raw).hexdigest()} {len(pkg_raw):16d} Packages\n"
+              f" {hashlib.sha256(gz_raw).hexdigest()} {len(gz_raw):16d} Packages.gz\n"
+          ).encode("utf-8")
+
+          s3 = boto3.client("s3",
+              endpoint_url="https://%s.r2.cloudflarestorage.com" % os.environ["R2_ACCOUNT"],
+              aws_access_key_id=os.environ["R2_KEY"],
+              aws_secret_access_key=os.environ["R2_SECRET"],
+              config=Config(signature_version="s3v4"), region_name="auto")
+          B = os.environ["R2_BUCKET"]
+          s3.put_object(Bucket=B, Key="oscam/cams/" + deb_fn, Body=deb_raw, ContentType="application/vnd.debian.binary-package")
+          s3.put_object(Bucket=B, Key="oscam/Packages", Body=pkg_raw, ContentType="text/plain")
+          s3.put_object(Bucket=B, Key="oscam/Packages.gz", Body=gz_raw, ContentType="application/gzip")
+          s3.put_object(Bucket=B, Key="oscam/Release", Body=rel_raw, ContentType="text/plain")
+          print("Hochgeladen nach R2 oscam/cams/" + deb_fn)
+          PY
+
       - uses: actions/upload-artifact@v4
-        if: steps.gate.outputs.run == 'true'
         with:
-          name: deb-${{ matrix.variante }}
-          path: out/*.deb
+          name: oscam-2-src-deb
+          path: out/oscam-2_*_arm64.deb
           if-no-files-found: error
-
-  publish:
-    needs: build
-    if: ${{ github.event.inputs.publish == 'true' || github.event_name == 'schedule' }}
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/download-artifact@v4
-        with:
-          path: out
-          merge-multiple: true
-
-      - name: Feed-Index fortschreiben
-        run: |
-          python3 oscam_build/oscam_feed.py sync \
-            --packages oscam_build/feed_ref/Packages \
-            --debs out \
-            --out outfeed \
-            --release oscam_build/feed_ref/Release \
-            --subdir cams
-
-      - name: In den Feed committen
-        run: |
-          git config user.name "dmc-feed-bot"
-          git config user.email "noreply@users.noreply.github.com"
-          mkdir -p apt/cams
-          cp out/*.deb apt/cams/
-          cp outfeed/Packages apt/Packages
-          cp outfeed/Packages.gz apt/Packages.gz
-          cp outfeed/Release apt/Release
-          cp outfeed/Packages oscam_build/feed_ref/Packages
-          cp outfeed/Release oscam_build/feed_ref/Release
-          git add apt oscam_build/feed_ref
-          if git diff --cached --quiet; then
-            echo "nichts zu committen"
-            exit 0
-          fi
-          git commit -m "Oscam-Neubau $(date -u +%Y-%m-%d) [skip ci]"
-          git push origin HEAD:${{ github.ref_name }}
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: feed-index
-          path: |
-            outfeed/Packages
-            outfeed/Packages.gz
-            outfeed/Release
